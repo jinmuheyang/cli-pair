@@ -1,0 +1,13 @@
+{
+  "name": "cli-pair",
+  "version": "1.0.0",
+  "description": "Unified cross-CLI delegation and orchestration skill for Codex, Claude Code, and Antigravity CLI (heavy coding, read-only adversarial review, blind peer, managed worktrees).",
+  "keywords": [
+    "cli-pair",
+    "codex",
+    "claude",
+    "agy",
+    "review",
+    "worktree"
+  ]
+}
