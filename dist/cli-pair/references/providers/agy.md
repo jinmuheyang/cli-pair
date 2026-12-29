@@ -6,7 +6,7 @@ On-demand reference for live inspection, graceful interrupt, run/worktree mainte
 
 Use only when the user asks to check progress or stop an active run early:
 
-- **Inspect progress**: `cli_pair.py agy status [--run-dir <run_dir>]` (or `cli_pair.py agy watch [--run-dir <run_dir>] --no-follow` for a one-shot event dump; live `watch` blocks, so reserve interactive tailing for the user's terminal or approved `--watch-terminal`).
+- **Inspect progress**: runs emit bounded live progress to `stderr` by default (`--progress compact|full|off`, env `CLI_PAIR_PROGRESS`) so host terminal panels stay live without truncating the final report; run `cli_pair.py agy status [--run-dir <run_dir>]` or `cli_pair.py agy watch [--run-dir <run_dir>] --no-follow` for snapshots (live `watch` blocks, so reserve interactive tailing for the user's terminal or approved cross-platform `--watch-terminal`).
 - **Stop early**: `cli_pair.py agy interrupt [--run-dir <run_dir>]` — sends graceful `SIGINT` (`CTRL_BREAK_EVENT` on Windows); the interrupted run exits `5` while preserving `conversation_id` and logs for `resume`.
 - **Redirect a running task**: run `interrupt` followed by `resume` (re-pass `--mode read-only` if the original run was read-only); `steer` and headless `fork` exit `2`.
 

@@ -6,7 +6,7 @@ On-demand reference for live inspection/control, run/worktree maintenance, sandb
 
 Use only when the user asks to check progress, redirect an active turn, or stop early:
 
-- **Inspect progress** (works on `print`, `stream`, and completed runs): `cli_pair.py claude status` (or `cli_pair.py claude watch --no-follow` for a one-shot event dump; live `watch` blocks, so reserve interactive tailing for the user's terminal or approved `--watch-terminal`).
+- **Inspect progress** (works on `print`, `stream`, and completed runs): runs emit bounded live progress to `stderr` by default (`--progress compact|full|off`, env `CLI_PAIR_PROGRESS`) so host terminal panels stay live without truncating the final report; run `cli_pair.py claude status` or `cli_pair.py claude watch --no-follow` for snapshots (live `watch` blocks, so reserve interactive tailing for the user's terminal or approved cross-platform `--watch-terminal`).
 - **Redirect mid-turn** (requires `--backend stream` at launch): `cli_pair.py claude steer --message "..."` (supports `--message-file` and repeatable `--image`).
 - **Stop early** (requires `--backend stream` at launch): `cli_pair.py claude interrupt` — the interrupted run exits `5` while preserving `session_id` and logs for `resume`.
 

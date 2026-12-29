@@ -33,6 +33,7 @@ from pair_core.git_ops import (
     remove_managed_worktree,
     summarize_git_diff,
 )
+from pair_core.progress import LiveProgressEmitter, resolve_progress_mode
 from pair_core.receipts import (
     ground_review_findings,
     parse_json_payload,
@@ -47,6 +48,7 @@ from .config import (
     preflight_network_check,
     summarize_effective_settings,
 )
+from .events import format_event_line
 from .print_backend import _should_use_stream_stdin, build_command, run_print_backend
 from .stream_backend import run_stream_backend
 
@@ -106,6 +108,7 @@ def run_execution(
     if args.timeout < 0:
         raise ValueError("--timeout must be >= 0.")
     idle_timeout = float(getattr(args, "idle_timeout", 0.0) or 0.0)
+    progress_mode = resolve_progress_mode(getattr(args, "progress", None))
     if idle_timeout < 0:
         raise ValueError("--idle-timeout must be >= 0.")
     if args.max_inline_bytes < 0:
@@ -200,6 +203,8 @@ def run_execution(
         if schema_path is not None:
             print(f"output_schema: {schema_path} (native --json-schema)")
         print(f"preflight: {'disabled' if args.no_preflight else 'enabled'}")
+        print(f"progress: {progress_mode}")
+        print(f"watch_terminal: {'enabled (auto-detect terminal)' if getattr(args, 'watch_terminal', False) else 'disabled'}")
         print(f"command: {_format_command_for_display(cmd)}")
         return int(ExitCode.OK)
 
@@ -266,6 +271,21 @@ def run_execution(
     state: dict[str, Any] = {}
     cmd: list[str] = []
 
+    progress = LiveProgressEmitter(
+        provider=PROVIDER,
+        action=args.action,
+        mode=args.mode,
+        backend=args.backend,
+        cwd=cwd,
+        run_dir=run_dir,
+        events_path=events_path,
+        format_event_line=format_event_line,
+        entrypoint=entrypoint,
+        prefix_args=prefix_args,
+        worktree_path=worktree_path,
+        progress_mode=progress_mode,
+    )
+    progress.start()
     try:
         if args.backend == "stream":
             cmd, state = run_stream_backend(
@@ -304,6 +324,7 @@ def run_execution(
                 prefix_args=prefix_args,
             )
     except Exception:
+        progress.stop(status="error", exit_code=1)
         if worktree_managed and worktree_repo_root and worktree_path:
             if git_worktree_is_clean(Path(worktree_path), expected_head=worktree_head):
                 remove_managed_worktree(worktree_repo_root, worktree_path, force=False)
@@ -330,6 +351,8 @@ def run_execution(
         status = "ok"
     else:
         status = "error"
+
+    progress.stop(status=status, exit_code=status_to_exit_code(status))
 
     # Auto-clean clean managed worktree on startup network abort
     if status == "network_error" and worktree_managed and worktree_repo_root and worktree_path:
@@ -451,6 +474,8 @@ def run_execution(
                 print(f"grounding_warnings ({len(gw)}): {'; '.join(gw[:5])}")
             else:
                 print(f"grounding_check: passed ({grounding_result.get('checked_findings', 0)} finding(s))")
+    if getattr(args, "watch_terminal", False) and not state.get("watch_script"):
+        print("watch_terminal: unavailable on this environment (use `watch --run-dir` manually)")
     print(f"run_dir: {run_dir}")
     print(f"report_path: {report_path}")
     print(f"events_path: {events_path}")

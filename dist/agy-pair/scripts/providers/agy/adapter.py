@@ -134,7 +134,17 @@ def _add_execution_arguments(sub: argparse.ArgumentParser, *, is_start: bool) ->
     sub.add_argument("--output-schema", default=None, help="Path to custom JSON Schema file for structured output.")
     sub.add_argument("--dry-run", action="store_true", help="Print resolved command and effective settings summary without executing.")
     sub.add_argument("--no-preflight", action="store_true", help="Skip preflight HTTPS reachability check.")
-    sub.add_argument("--watch-terminal", action="store_true", help="Opt-in: launch macOS Terminal.app to tail progress.")
+    sub.add_argument(
+        "--watch-terminal",
+        action="store_true",
+        help="Opt-in: auto-open a local terminal window (macOS Terminal / Windows Terminal / Linux terminal) to tail progress.",
+    )
+    sub.add_argument(
+        "--progress",
+        choices=["compact", "full", "off"],
+        default=None,
+        help="Live progress stream on stderr for host terminal panels ('compact' default, 'full', or 'off'; env: CLI_PAIR_PROGRESS).",
+    )
     sub.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT_SECONDS, help="Wall-clock timeout in seconds (0 = unlimited).")
     sub.add_argument("--idle-timeout", type=float, default=DEFAULT_IDLE_TIMEOUT_SECONDS, help="Abort after N idle seconds (0 = disabled).")
     sub.add_argument("--run-dir", default=None, help="Explicit directory to store run logs and report.")
