@@ -67,6 +67,7 @@ def _print_help() -> None:
         """usage: cli-pair <install|uninstall> [options...]
        cli-pair doctor [--provider <codex|claude|agy>] [--network] [--json]
        cli-pair providers [--json]
+       cli-pair fanout --cwd <dir> [--providers auto|p1,p2] [--receipt review] [options...]
        cli-pair <codex|claude|agy> <action> [options...]
        cli-pair <runs|worktrees|prune> --all [options...]
 
@@ -79,10 +80,11 @@ Install & maintenance:
   providers        Inspect supported providers and capability matrix
 
 Delegation & cross-provider ops:
+  fanout           Run a read-only prompt across 2-3 peer CLIs in parallel (with review comparison)
   codex|claude|agy Run provider actions (`start`, `resume`, `fork`, `watch`, `status`, `steer`, `interrupt`, `doctor`, ...)
-  runs --all       List runs across all providers
+  runs --all       List runs across all providers and fanout
   worktrees --all  Audit tracked Git worktrees across all providers
-  prune --all      Prune stale run logs across all providers (use --dry-run first)
+  prune --all      Prune stale run logs across all providers and fanout (use --dry-run first)
 
 Run `cli-pair <command> --help` for full options."""
     )

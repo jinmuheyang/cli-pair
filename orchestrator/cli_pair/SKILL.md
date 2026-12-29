@@ -17,6 +17,7 @@ Keep routine codebase exploration and small or ambiguous edits in the host agent
 - **Code / diff review** (`standard` or `adversarial`): independent `read-only` audit of diffs or source files → read [`references/review.md`](references/review.md) before Step 1.
 - **Parallel worktree tracks & multi-wave DAGs**: isolated side tasks or dependent wave execution → read [`references/worktree.md`](references/worktree.md) before Step 1.
 - **Blind peer collaboration**: equal second-model perspective for joint design, doc/rule co-review, or open-ended trade-offs → read [`references/peer.md`](references/peer.md) before Step 1.
+- **Parallel multi-provider fan-out (`fanout`)**: one-command `read-only` dispatch across 2–3 peer CLIs simultaneously for multi-model blind comparison or `--receipt review` overlap aggregation → read [`references/fanout.md`](references/fanout.md) before Step 1.
 
 Always route hop 1 to a **peer** CLI different from the host (`cli_pair.py` enforces this via `ANTIGRAVITY_AGENT` / `CLAUDECODE` / `CODEX_THREAD_ID` / `CODEX_SHELL` and exits `2` on self-calls unless `--allow-nested` is explicitly approved).
 
@@ -64,6 +65,7 @@ Resolve `<skill_dir>/scripts/cli_pair.py` relative to this skill's installed dir
 ```bash
 <skill_dir>/scripts/cli_pair.py <codex|claude|agy> start --cwd /abs/project --prompt-file /abs/prompt.md
 <skill_dir>/scripts/cli_pair.py <codex|claude|agy> resume --cwd /abs/project --session-id <UUID> --prompt-file /abs/followup.md
+<skill_dir>/scripts/cli_pair.py fanout --providers auto --cwd /abs/project --prompt-file /abs/prompt.md [--receipt review]
 ```
 
 **Host Dispatch Adapter**:

@@ -32,9 +32,12 @@ from pair_core.contract import ExitCode  # noqa: E402
 from pair_core.doctor import ProviderDoctorConfig, run_doctor  # noqa: E402
 from pair_core.ops import (  # noqa: E402
     ProviderOpsConfig,
-    run_prune_all,
-    run_runs_all,
     run_worktrees_all,
+)
+from fanout import (  # noqa: E402
+    run_fanout,
+    run_prune_all_with_fanout,
+    run_runs_all_with_fanout,
 )
 from providers.agy import adapter as agy_adapter  # noqa: E402
 from providers.claude import adapter as claude_adapter  # noqa: E402
@@ -174,7 +177,7 @@ def _run_cross_provider_maintenance(action: str, argv: list[str]) -> int:
         parser.add_argument("--limit", type=int, default=20, help="Maximum combined runs to show.")
         parser.add_argument("--json", action="store_true", help="Output JSON.")
         args = parser.parse_args(argv)
-        return run_runs_all(args, _all_ops_configs())
+        return run_runs_all_with_fanout(args, _all_ops_configs())
     if action == "worktrees":
         parser.add_argument("--existing-only", action="store_true", help="Show only existing or Git-registered worktrees.")
         parser.add_argument("--dirty-only", action="store_true", help="Show only dirty or HEAD-changed worktrees.")
@@ -186,13 +189,14 @@ def _run_cross_provider_maintenance(action: str, argv: list[str]) -> int:
         parser.add_argument("--keep", type=int, default=20, help="Always keep the newest N runs per provider.")
         parser.add_argument("--dry-run", action="store_true", help="Preview deletions without deleting files.")
         args = parser.parse_args(argv)
-        return run_prune_all(args, _all_ops_configs())
+        return run_prune_all_with_fanout(args, _all_ops_configs())
     raise ValueError(f"Unsupported cross-provider action: {action}")
 
 
 def _print_top_help() -> None:
     print(
         """usage: cli_pair.py <provider> <action> [options...]
+       cli_pair.py fanout --cwd <dir> [--providers auto|p1,p2] [--receipt review] [options...]
        cli_pair.py doctor [--provider <codex|claude|agy>] [--network] [--json]
        cli_pair.py <runs|worktrees|prune> --all [options...]
        cli_pair.py providers [--json]
@@ -204,14 +208,15 @@ Providers:
   claude     Claude Code CLI (print / stream; fork, steer, interrupt, native ephemeral)
   agy        Antigravity CLI (print / stream; interrupt, emulated ephemeral; no fork/steer)
 
-Diagnostics & cross-provider maintenance:
+Multi-provider & diagnostics:
+  fanout           Run one read-only prompt across 2-3 peer CLIs in parallel (with review comparison)
   doctor           Read-only check of Python, git, provider CLIs, configs, and state roots
-  runs --all       List runs across all providers (prints each provider's resolved root)
+  runs --all       List runs across all providers and fanout (prints each resolved root)
   worktrees --all  Audit tracked worktrees across all providers
-  prune --all      Prune stale run logs across all providers (use --dry-run first)
+  prune --all      Prune stale run logs across all providers and fanout (use --dry-run first)
   providers        Inspect supported providers and capability matrix
 
-Run `cli_pair.py <provider> --help` for full provider-specific flags."""
+Run `cli_pair.py <provider> --help` or `cli_pair.py fanout --help` for full flags."""
     )
 
 
@@ -265,6 +270,26 @@ def main(
             print(f"cli_pair.py error: {exc}", file=sys.stderr)
             return int(ExitCode.USAGE_OR_GUARD)
 
+    if head == "fanout":
+        try:
+            return run_fanout(rest, PROVIDER_ADAPTERS, entrypoint=eff_entry)
+        except Exception as exc:
+            if "--json" in rest:
+                print(
+                    json.dumps(
+                        {
+                            "status": "error",
+                            "exit_code": int(ExitCode.ERROR),
+                            "error": str(exc),
+                        },
+                        ensure_ascii=False,
+                        indent=2,
+                    )
+                )
+            else:
+                print(f"cli_pair.py fanout error: {exc}", file=sys.stderr)
+            return int(ExitCode.ERROR)
+
     adapter_mod = PROVIDER_ADAPTERS.get(head)
     if adapter_mod is not None:
         # When invoked via compatibility shim `scripts/<provider>_run.py`, omit provider prefix in watch commands
@@ -274,7 +299,7 @@ def main(
 
     print(
         f"cli_pair.py error: unknown provider or command {head!r}. "
-        f"Expected one of: {', '.join(PROVIDER_ADAPTERS)}, doctor, runs, worktrees, prune, providers.",
+        f"Expected one of: {', '.join(PROVIDER_ADAPTERS)}, fanout, doctor, runs, worktrees, prune, providers.",
         file=sys.stderr,
     )
     return int(ExitCode.USAGE_OR_GUARD)

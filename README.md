@@ -25,6 +25,7 @@ All four packages share the same runtime directory (`~/.cli-pair/`), so switchin
 - **Test-guarded fix loops**: Send failing test suites to a peer CLI and iterate automatically via `resume` until every check passes without weakening assertions.
 - **Independent read-only code reviews (`standard` or `adversarial`)**: Get a fresh, sandboxed second pair of eyes on diffs or modules with schema-validated JSON findings and automatic file/line verification.
 - **Blind peer collaboration**: Discuss architecture, RFCs, or agent rules with a second model without anchoring bias — each model forms its own view first, cross-examines disagreements in at most one follow-up round, and summarizes consensus vs. open trade-offs.
+- **Parallel multi-provider fan-out (`fanout`)**: Send one `read-only` prompt to 2–3 peer CLIs simultaneously (`--providers auto` excludes the current host), watch bounded multiplexed progress on `stderr`, and compare structured `--receipt review` findings across models.
 - **Isolated parallel Git worktrees**: Run side tracks or multi-wave dependent changes in managed detached worktrees without touching your main working tree until you review and approve.
 
 ## How to Use It
@@ -34,6 +35,7 @@ Once installed, just ask your host agent in plain language — you don't need to
 - *"Ask Codex to run a read-only adversarial review on my current branch diff, verify every finding, and summarize only real bugs."*
 - *"Lock the interface plan first, then use `cli-pair` to have Claude implement the migration and drive the test suite to green."*
 - *"Do a blind peer review of `docs/architecture.md` with Antigravity CLI — think independently first, cross-examine any disagreements, and give me the trade-offs."*
+- *"Use `cli-pair fanout` to have Codex and Claude run an adversarial review on this diff in parallel, verify every finding, and highlight where both agree."*
 - *"Split tasks A and B into parallel `--worktree` runs with Codex and wait for my approval before applying either patch."*
 
 ## Supported CLIs & Capabilities
@@ -133,6 +135,9 @@ Your agent normally runs these for you, or you can inspect and clean up runs dir
 ```bash
 # Run read-only diagnostics across all installed CLIs (add --network to test HTTPS reachability)
 python3 ~/.cli-pair/skill/cli-pair/scripts/cli_pair.py doctor
+
+# Fan out a read-only prompt or structured review across 2-3 peer CLIs in parallel
+python3 ~/.cli-pair/skill/cli-pair/scripts/cli_pair.py fanout --providers auto --cwd /abs/project --receipt review --prompt-file /abs/prompt.md
 
 # Watch a running task live (0 tokens, Ctrl+C leaves the run alive)
 python3 ~/.cli-pair/skill/cli-pair/scripts/cli_pair.py codex watch   # or claude / agy

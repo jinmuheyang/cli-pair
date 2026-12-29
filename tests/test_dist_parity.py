@@ -82,6 +82,14 @@ class DistParityTests(unittest.TestCase):
             bundle_src = REPO_ROOT / "dist" / skill_name
             self.assertTrue(bundle_src.is_dir(), f"Missing generated bundle: {bundle_src}")
 
+            # Standalone bundles must NOT carry multi-provider fanout artifacts
+            self.assertFalse((bundle_src / "scripts" / "fanout.py").exists(), f"fanout.py leaked into {skill_name}")
+            self.assertFalse((bundle_src / "references" / "fanout.md").exists(), f"fanout.md leaked into {skill_name}")
+            self.assertFalse(
+                any("fanout" in p.name.lower() for p in (bundle_src / "schemas").glob("*.json")),
+                f"fanout schema leaked into {skill_name}",
+            )
+
             # Verify zero unresolved template placeholders across all Markdown files
             for md in bundle_src.rglob("*.md"):
                 text = md.read_text(encoding="utf-8")
@@ -211,6 +219,22 @@ class DistParityTests(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(res_help.returncode, 0, res_help.stderr)
+            self.assertIn("fanout", res_help.stdout)
+
+            # Verify unified bundle ships fanout runtime & reference and executes fanout --help isolated
+            self.assertTrue((isolated / "scripts" / "fanout.py").is_file())
+            self.assertTrue((isolated / "references" / "fanout.md").is_file())
+            res_fanout_help = subprocess.run(
+                [sys.executable, str(isolated / "scripts" / "cli_pair.py"), "fanout", "--help"],
+                cwd=str(work_dir),
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=False,
+            )
+            self.assertEqual(res_fanout_help.returncode, 0, res_fanout_help.stderr)
+            self.assertIn("--providers", res_fanout_help.stdout)
 
             res_doc = subprocess.run(
                 [sys.executable, str(isolated / "scripts" / "cli_pair.py"), "doctor", "--json"],

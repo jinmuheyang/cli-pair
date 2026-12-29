@@ -24,6 +24,11 @@ Legacy `~/.gemini/codex-pair-*` and `~/.claude-pair/*` directories are **never m
 - Hop 1 detects `ANTIGRAVITY_AGENT` (`agy`), `CLAUDECODE` (`claude`), and `CODEX_THREAD_ID`/`CODEX_SHELL` (`codex`) and blocks self-invocation with exit `2` unless `--allow-nested` is approved.
 - `build_child_env()` strips all four host markers before spawning a child CLI and tracks chains via `PAIR_CALL_STACK` (`:` separator) and `PAIR_ORIGIN_HOST` against `PAIR_MAX_DEPTH` (default `1`).
 
+## Parallel Multi-Provider Fan-Out (`fanout`)
+- Dispatch one `read-only` prompt to 2–3 peer CLIs in parallel via `cli_pair.py fanout --cwd <dir> --prompt-file <file> [--providers auto|codex,claude] [--receipt review] [--provider-model p=m] [--provider-effort p=e] [--provider-budget-usd claude=usd] [--json]`.
+- Fan-out artifacts are stored as self-contained units under `~/.cli-pair/runs/fanout/<fanout_id>/` (with `meta.json`, `comparison.json`, `report.md`, and `members/<provider>/`), and are automatically listed by `runs --all` and atomically cleaned by `prune --all`.
+- On `--receipt review`, any member with `receipt_valid=false` marks the fan-out as failed (exit `1`) while still returning full reports and comparison for valid members.
+
 ## Canonical Exit Codes
 - `0`: Completed (`ok`) — verify `receipt_valid`, `permission_denials`, and `sandbox_degraded`!
 - `1`: Execution failure, `timeout`, or `idle_timeout`.

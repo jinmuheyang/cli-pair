@@ -12,6 +12,7 @@ One skill for pairing your AI coding agent with **OpenAI Codex CLI**, **Claude C
 - **Test-guarded fix loops**: Drive failing test suites to green across iterative `resume` rounds without weakening assertions.
 - **Independent read-only code reviews (`standard` or `adversarial`)**: Audit diffs or modules in a sandboxed read-only session with schema-validated JSON findings and file/line verification.
 - **Blind peer collaboration**: Get an unanchored second opinion on architecture, RFCs, or agent rules — each model writes its independent view first, cross-examines substantive disagreements in at most one round, and synthesizes consensus vs. open decisions.
+- **Parallel multi-provider fan-out (`fanout`)**: Dispatch a single `read-only` prompt to 2–3 peer CLIs at once (`--providers auto` excludes the current host), stream bounded multiplexed progress to `stderr`, and get deterministic `--receipt review` location-overlap comparison across models.
 - **Isolated parallel Git worktrees**: Run parallel tasks or multi-wave dependent changes in managed detached worktrees without modifying your working tree until you approve.
 
 ## Example Prompts
@@ -21,6 +22,7 @@ You don't need to run scripts manually — just ask your host agent in natural l
 - *"Ask Codex to run a read-only adversarial review on my current diff and verify every finding against the source."*
 - *"Lock the blueprint first, then use `cli-pair` to have Claude fix the failing tests without relaxing any assertions."*
 - *"Run a blind peer review of `docs/rfc.md` with Antigravity CLI, cross-examine disagreements, and summarize the options."*
+- *"Fan out a read-only adversarial review of this diff to Codex and Claude in parallel, verify every overlap and unique finding, and summarize real bugs."*
 - *"Run tasks A and B in parallel `--worktree` sessions with Codex and show me both diffs before applying."*
 
 ## Supported CLIs & Capabilities
@@ -106,6 +108,9 @@ python3 scripts/cli_pair.py codex start --cwd /tmp --dry-run
 # Run read-only environment & config diagnostics (add --provider <name>, --network, or --json)
 python3 scripts/cli_pair.py doctor
 
+# Fan out a read-only review across 2-3 peer CLIs in parallel (auto excludes current host)
+python3 scripts/cli_pair.py fanout --providers auto --cwd /abs/project --receipt review --prompt-file /abs/prompt.md
+
 # Run or resume a task directly
 python3 scripts/cli_pair.py codex start --cwd /abs/project --mode read-only --receipt review --prompt-file /abs/prompt.md
 python3 scripts/cli_pair.py claude start --cwd /abs/project --worktree --receipt task --prompt-file /abs/prompt.md
@@ -125,9 +130,9 @@ For backward compatibility with single-provider scripts, `scripts/codex_run.py`,
 - [SKILL.md](./SKILL.md) — Unified multi-CLI skill definition and workflow
 - [INSTALL_FOR_AGENTS.md](./INSTALL_FOR_AGENTS.md) — Step-by-step agent-driven installation and verification guide
 - [GUIDE.md](./GUIDE.md) — Setup details, state root precedence, recursion guard, and exit codes
-- [references/](./references/) — Protocol guides (`review.md`, `peer.md`, `worktree.md`) and per-provider operations (`providers/{codex,claude,agy}.md`)
+- [references/](./references/) — Protocol guides (`review.md`, `peer.md`, `worktree.md`, `fanout.md`) and per-provider operations (`providers/{codex,claude,agy}.md`)
 - [schemas/](./schemas/) — JSON Schemas for `review` and `task` receipts
-- [scripts/cli_pair.py](./scripts/cli_pair.py) — Unified CLI runner (`doctor`, `providers`, `<codex|claude|agy>`, `<runs|worktrees|prune> --all`, plus compatibility wrappers `codex_run.py`, `claude_run.py`, `agy_run.py`)
+- [scripts/cli_pair.py](./scripts/cli_pair.py) — Unified CLI runner (`fanout`, `doctor`, `providers`, `<codex|claude|agy>`, `<runs|worktrees|prune> --all`, plus compatibility wrappers `codex_run.py`, `claude_run.py`, `agy_run.py`)
 
 ## License
 

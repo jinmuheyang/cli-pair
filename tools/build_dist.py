@@ -279,6 +279,12 @@ def build_cli_pair_bundle(
         tmpl = (protocols_dir / f"{ref_name}.tmpl.md").read_text(encoding="utf-8")
         _write_text(bundle_dir / "references" / f"{ref_name}.md", render_template(tmpl, unified_vars))
 
+    # Unified-only protocol references (e.g. fanout.md)
+    orch_refs_dir = orch_dir / "references"
+    if orch_refs_dir.is_dir():
+        for ref_file in sorted(orch_refs_dir.glob("*.md")):
+            _copy_file(ref_file, bundle_dir / "references" / ref_file.name)
+
     # 3. Provider operations docs under references/providers/<name>.md
     for prov_name, prov_dir, manifest in providers:
         ops_md = prov_dir / "operations.md"
@@ -312,6 +318,10 @@ def build_cli_pair_bundle(
         )
 
     _copy_file(cli_src, scripts_dir / "cli_pair.py", executable=True)
+    fanout_src = orch_dir / "fanout.py"
+    if not fanout_src.is_file():
+        raise FileNotFoundError(f"Required orchestrator module missing: {fanout_src}")
+    _copy_file(fanout_src, scripts_dir / "fanout.py")
     return bundle_dir
 
 
