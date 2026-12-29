@@ -298,7 +298,7 @@ def build_cli_pair_bundle(
     # 6. Claude Code plugin manifest (.claude-plugin/plugin.json)
     plugin_manifest = {
         "name": "cli-pair",
-        "version": "1.0.0",
+        "version": "1.0.1",
         "description": (
             "Delegate to local Codex, Claude Code, or Antigravity CLI (agy): heavy coding, "
             "test-guarded fix loops, read-only code/diff reviews (standard or adversarial), "
