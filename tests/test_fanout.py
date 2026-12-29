@@ -20,10 +20,12 @@ for p in (
     str(REPO_ROOT / "orchestrator" / "cli_pair"),
     str(REPO_ROOT / "core"),
     str(REPO_ROOT),
+    str(REPO_ROOT / "tests"),
 ):
     if p not in sys.path:
         sys.path.insert(0, p)
 
+from _test_helpers import apply_isolated_home_env, write_python_cli  # noqa: E402
 import cli_pair  # noqa: E402
 import fanout  # noqa: E402
 from pair_core import common as core_common  # noqa: E402
@@ -45,17 +47,19 @@ def _clean_env(extra: dict[str, str] | None = None) -> dict[str, str]:
         "CODEX_PAIR_RUNS_ROOT",
         "CLAUDE_PAIR_RUNS_ROOT",
         "AGY_PAIR_RUNS_ROOT",
+        "CODEX_HOME",
+        "CLAUDE_CONFIG_DIR",
+        "AGY_SETTINGS_PATH",
     ):
         env.pop(k, None)
+    apply_isolated_home_env(env)
     if extra:
         env.update(extra)
     return env
 
 
 def _write_fake_cli(path: Path, body: str) -> Path:
-    path.write_text(f"#!{sys.executable}\n{body}\n", encoding="utf-8")
-    os.chmod(path, 0o755)
-    return path
+    return write_python_cli(path.parent, path.name, body, exact_posix_name=path.name)
 
 
 def _fake_codex_script(

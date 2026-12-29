@@ -26,10 +26,11 @@ SCHEMAS_DIR = CORE_DIR / "schemas"
 PROTOCOLS_DIR = CORE_DIR / "protocols"
 PROVIDER_DIR = REPO_ROOT / "providers" / "codex"
 
-for _p in (str(CORE_DIR), str(REPO_ROOT)):
+for _p in (str(CORE_DIR), str(REPO_ROOT), str(REPO_ROOT / "tests")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+from _test_helpers import apply_isolated_home_env  # noqa: E402
 import pair_core.common as pc_common  # noqa: E402
 import pair_core.git_ops as pc_git_ops  # noqa: E402
 import pair_core.receipts as pc_receipts  # noqa: E402
@@ -42,6 +43,16 @@ import providers.codex.exec_backend as codex_exec  # noqa: E402
 
 def _clean_guard_env(overrides: dict[str, str] | None = None) -> dict[str, str]:
     base = {k: v for k, v in os.environ.items() if k not in pc_common.RESERVED_GUARD_ENV_KEYS}
+    for k in (
+        "CODEX_BIN",
+        "CLI_PAIR_HOME",
+        "CLI_PAIR_RUNS_ROOT",
+        "CLI_PAIR_WORKTREES_ROOT",
+        "CODEX_PAIR_RUNS_ROOT",
+        "CODEX_PAIR_WORKTREES_ROOT",
+    ):
+        base.pop(k, None)
+    apply_isolated_home_env(base)
     if overrides:
         base.update(overrides)
     return base
@@ -100,6 +111,7 @@ def _init_git_repo(repo: Path) -> str:
     subprocess.run(["git", "init"], cwd=repo, check=True, capture_output=True)
     subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=repo, check=True, capture_output=True)
     subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "config", "core.autocrlf", "false"], cwd=repo, check=True, capture_output=True)
     (repo / "README.md").write_text("line1\nline2\nline3\n", encoding="utf-8")
     (repo / "src").mkdir(exist_ok=True)
     (repo / "src" / "app.py").write_text("a = 1\nb = 2\nc = 3\n", encoding="utf-8")
@@ -980,8 +992,8 @@ import json, sys, time
 args = sys.argv[1:]
 out_path = args[args.index("-o") + 1]
 print(json.dumps({"type": "thread.started", "thread_id": "thr-active-1"}), flush=True)
-for i in range(4):
-    time.sleep(0.15)
+for i in range(5):
+    time.sleep(0.35)
     print(json.dumps({"type": "item.completed", "item": {"type": "reasoning", "text": f"step {i}"}}), flush=True)
 print(json.dumps({"type": "turn.completed"}), flush=True)
 with open(out_path, "w", encoding="utf-8") as f:
@@ -1000,7 +1012,7 @@ with open(out_path, "w", encoding="utf-8") as f:
                     "--prompt",
                     "steady progress",
                     "--idle-timeout",
-                    "0.45",
+                    "1.2",
                     "--no-preflight",
                     "--run-dir",
                     str(run_ok),

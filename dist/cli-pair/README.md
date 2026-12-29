@@ -1,6 +1,11 @@
 # cli-pair
 
+[![CI](https://github.com/jinmuheyang/cli-pair/actions/workflows/ci.yml/badge.svg)](https://github.com/jinmuheyang/cli-pair/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/jinmuheyang/cli-pair)](https://github.com/jinmuheyang/cli-pair/releases)
+[![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B%20stdlib--only-3776ab.svg)](https://www.python.org/)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](./LICENSE)
+
+[简体中文说明](https://github.com/jinmuheyang/cli-pair/blob/main/README_zh.md) · [Changelog](https://github.com/jinmuheyang/cli-pair/blob/main/CHANGELOG.md)
 
 One skill for pairing your AI coding agent with **OpenAI Codex CLI**, **Claude Code CLI**, and **Antigravity CLI (`agy`)** — Python 3.9+ stdlib-only, zero external dependencies.
 

@@ -27,10 +27,11 @@ SCHEMAS_DIR = CORE_DIR / "schemas"
 PROTOCOLS_DIR = CORE_DIR / "protocols"
 PROVIDER_DIR = REPO_ROOT / "providers" / "claude"
 
-for _p in (str(REPO_ROOT), str(CORE_DIR)):
+for _p in (str(REPO_ROOT), str(CORE_DIR), str(REPO_ROOT / "tests")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+from _test_helpers import apply_isolated_home_env, isolated_test_home  # noqa: E402
 import pair_core.common as core_common  # noqa: E402
 import pair_core.contract as core_contract  # noqa: E402
 import pair_core.git_ops as core_git_ops  # noqa: E402
@@ -78,6 +79,7 @@ def _make_clean_env(extra: dict[str, str | None] | None = None) -> dict[str, str
     env = dict(os.environ)
     for k in _ISOLATED_ENV_KEYS:
         env.pop(k, None)
+    apply_isolated_home_env(env)
     if extra:
         for k, v in extra.items():
             if v is None:
@@ -156,6 +158,7 @@ def _init_git_repo(repo: Path) -> str:
     subprocess.run(["git", "init"], cwd=repo, check=True, capture_output=True)
     subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=repo, check=True, capture_output=True)
     subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "config", "core.autocrlf", "false"], cwd=repo, check=True, capture_output=True)
     (repo / "README.md").write_text("line1\nline2\nline3\n", encoding="utf-8")
     (repo / "src").mkdir(exist_ok=True)
     (repo / "src" / "app.py").write_text("a = 1\nb = 2\nc = 3\n", encoding="utf-8")
@@ -341,8 +344,9 @@ class CommandBuildAndConfigTests(unittest.TestCase):
                 check=True,
             )
             parsed_def = json.loads(res_def.stdout)
-            self.assertEqual(Path(parsed_def["runs"]), (Path.home() / ".cli-pair" / "runs" / "claude").resolve())
-            self.assertEqual(Path(parsed_def["wt"]), (Path.home() / ".cli-pair" / "worktrees" / "claude").resolve())
+            expected_home = isolated_test_home()
+            self.assertEqual(Path(parsed_def["runs"]), (expected_home / ".cli-pair" / "runs" / "claude").resolve())
+            self.assertEqual(Path(parsed_def["wt"]), (expected_home / ".cli-pair" / "worktrees" / "claude").resolve())
 
             res_ovr = subprocess.run(
                 [sys.executable, "-c", probe],
@@ -1911,8 +1915,8 @@ print(json.dumps({
     "permissionMode": "acceptEdits",
     "claude_code_version": "2.1.358",
 }), flush=True)
-for i in range(4):
-    time.sleep(0.2)
+for i in range(5):
+    time.sleep(0.4)
     print(json.dumps({"type": "system", "subtype": "thinking_tokens", "thinking_tokens": (i + 1) * 50}), flush=True)
 print(json.dumps({
     "type": "result",
@@ -1936,7 +1940,7 @@ print(json.dumps({
                     "--prompt",
                     "steady progress",
                     "--idle-timeout",
-                    "0.7",
+                    "1.5",
                     "--no-preflight",
                     "--run-dir",
                     str(run_ok),

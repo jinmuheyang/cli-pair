@@ -352,8 +352,21 @@ def _read_copy_origin(host_link: Path) -> str | None:
     return None
 
 
+def _unlink_symlink(path: Path) -> None:
+    """Remove a file or directory symlink without touching its target (POSIX + Windows)."""
+    try:
+        path.unlink()
+    except PermissionError:
+        if sys.platform == "win32" and path.is_symlink():
+            path.rmdir()
+        else:
+            raise
+
+
 def _remove_path(path: Path) -> None:
-    if path.is_symlink() or path.is_file():
+    if path.is_symlink():
+        _unlink_symlink(path)
+    elif path.is_file():
         path.unlink()
     elif path.is_dir():
         shutil.rmtree(path)
@@ -477,7 +490,7 @@ def _run_uninstall(
         if link_path.is_symlink():
             if _same_resolved_target(link_path, target_dir) or args.force:
                 if not args.dry_run:
-                    link_path.unlink()
+                    _unlink_symlink(link_path)
                 actions.append(
                     {
                         "host": host,
@@ -519,7 +532,7 @@ def _run_uninstall(
     if raw_target_dir.is_symlink():
         if args.force:
             if not args.dry_run:
-                raw_target_dir.unlink()
+                _unlink_symlink(raw_target_dir)
             target_action = "would_unlink_symlink" if args.dry_run else "unlinked_symlink"
         else:
             warnings.append(

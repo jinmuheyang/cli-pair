@@ -18,10 +18,11 @@ from pathlib import Path
 from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-for _p in (str(REPO_ROOT / "core"), str(REPO_ROOT)):
+for _p in (str(REPO_ROOT / "core"), str(REPO_ROOT), str(REPO_ROOT / "tests")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+from _test_helpers import write_python_cli  # noqa: E402
 from pair_core import log_format as core_log_format  # noqa: E402
 from pair_core import progress as core_progress  # noqa: E402
 from pair_core import watch as core_watch  # noqa: E402
@@ -530,9 +531,9 @@ class LiveProgressEmitterTests(unittest.TestCase):
             work = t / "work"
             work.mkdir()
 
-            fake_codex = t / "fake_codex.py"
-            fake_codex.write_text(
-                f"#!{sys.executable}\n"
+            fake_codex = write_python_cli(
+                t,
+                "fake_codex.py",
                 "import json, sys\n"
                 "sys.stdin.read()\n"
                 "out_path = None\n"
@@ -546,9 +547,7 @@ class LiveProgressEmitterTests(unittest.TestCase):
                 "print(json.dumps({'type': 'turn.completed', 'usage': {'input_tokens': 500, 'cached_input_tokens': 100, 'output_tokens': 50}}), flush=True)\n"
                 "if out_path:\n"
                 "    open(out_path, 'w', encoding='utf-8').write('FINAL CODEX ANSWER\\n')\n",
-                encoding="utf-8",
             )
-            os.chmod(fake_codex, 0o755)
 
             out_buf = io.StringIO()
             err_buf = io.StringIO()
@@ -590,10 +589,7 @@ class LiveProgressEmitterTests(unittest.TestCase):
             # --progress off silences stderr completely
             out_off = io.StringIO()
             err_off = io.StringIO()
-            with (
-                mock.patch.dict(os.environ, _clean_env(home), clear=True),
-                warnings.catch_warnings(),
-            ):
+            with mock.patch.dict(os.environ, _clean_env(home), clear=True), warnings.catch_warnings():
                 warnings.simplefilter("ignore", ResourceWarning)
                 with contextlib.redirect_stdout(out_off), contextlib.redirect_stderr(err_off):
                     rc_off = codex_adapter.main(
@@ -617,15 +613,13 @@ class LiveProgressEmitterTests(unittest.TestCase):
             self.assertEqual(err_off.getvalue(), "")
 
             # Also smoke-test agy runner stderr progress
-            fake_agy = t / "fake_agy.py"
-            fake_agy.write_text(
-                f"#!{sys.executable}\n"
+            fake_agy = write_python_cli(
+                t,
+                "fake_agy.py",
                 "import json\n"
                 "print(json.dumps({'event': 'init', 'conversation_id': 'cid-1', 'init': {'model': 'gemini-test'}}), flush=True)\n"
                 "print(json.dumps({'event': 'result', 'result': {'status': 'SUCCESS', 'response': 'AGY OK', 'usage': {'input_tokens': 300, 'output_tokens': 40}}}), flush=True)\n",
-                encoding="utf-8",
             )
-            os.chmod(fake_agy, 0o755)
             agy_out = io.StringIO()
             agy_err = io.StringIO()
             with mock.patch.dict(os.environ, _clean_env(home), clear=True):
@@ -1011,11 +1005,9 @@ class CrossPlatformWatchTerminalTests(unittest.TestCase):
             ep.write_text("#!/usr/bin/env python3\n", encoding="utf-8")
 
             # 1. Windows Terminal (`wt.exe`) preferred when available
-            with (
-                mock.patch.object(core_watch.sys, "platform", "win32"),
-                mock.patch.object(core_watch.shutil, "which", side_effect=lambda name: "C:\\wt.exe" if name == "wt.exe" else None),
-                mock.patch.object(core_watch.subprocess, "Popen") as m_popen,
-            ):
+            with mock.patch.object(core_watch.sys, "platform", "win32"), mock.patch.object(
+                core_watch.shutil, "which", side_effect=lambda name: "C:\\wt.exe" if name == "wt.exe" else None
+            ), mock.patch.object(core_watch.subprocess, "Popen") as m_popen:
                 script = core_watch.launch_watch_terminal(
                     run_dir,
                     t,
@@ -1033,11 +1025,9 @@ class CrossPlatformWatchTerminalTests(unittest.TestCase):
             self.assertIn("new-tab", launched)
 
             # 2. Fallback to cmd.exe when wt.exe is absent
-            with (
-                mock.patch.object(core_watch.sys, "platform", "win32"),
-                mock.patch.object(core_watch.shutil, "which", side_effect=lambda name: "C:\\cmd.exe" if name == "cmd.exe" else None),
-                mock.patch.object(core_watch.subprocess, "Popen") as m_popen_cmd,
-            ):
+            with mock.patch.object(core_watch.sys, "platform", "win32"), mock.patch.object(
+                core_watch.shutil, "which", side_effect=lambda name: "C:\\cmd.exe" if name == "cmd.exe" else None
+            ), mock.patch.object(core_watch.subprocess, "Popen") as m_popen_cmd:
                 script2 = core_watch.launch_watch_terminal(
                     run_dir,
                     t,
@@ -1068,11 +1058,9 @@ class CrossPlatformWatchTerminalTests(unittest.TestCase):
 
             # 1. Headless Linux (no DISPLAY / WAYLAND_DISPLAY) -> returns None without spawning
             clean = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY")}
-            with (
-                mock.patch.object(core_watch.sys, "platform", "linux"),
-                mock.patch.dict(os.environ, clean, clear=True),
-                mock.patch.object(core_watch.subprocess, "Popen") as m_popen_hl,
-            ):
+            with mock.patch.object(core_watch.sys, "platform", "linux"), mock.patch.dict(
+                os.environ, clean, clear=True
+            ), mock.patch.object(core_watch.subprocess, "Popen") as m_popen_hl:
                 res = core_watch.launch_watch_terminal(
                     run_dir,
                     t,
@@ -1086,12 +1074,11 @@ class CrossPlatformWatchTerminalTests(unittest.TestCase):
             # 2. GUI Linux with kitty present -> creates watch.sh and spawns kitty
             gui_env = dict(clean)
             gui_env["WAYLAND_DISPLAY"] = "wayland-0"
-            with (
-                mock.patch.object(core_watch.sys, "platform", "linux"),
-                mock.patch.dict(os.environ, gui_env, clear=True),
-                mock.patch.object(core_watch.shutil, "which", side_effect=lambda name: "/usr/bin/kitty" if name == "kitty" else None),
-                mock.patch.object(core_watch.subprocess, "Popen") as m_popen_gui,
-            ):
+            with mock.patch.object(core_watch.sys, "platform", "linux"), mock.patch.dict(
+                os.environ, gui_env, clear=True
+            ), mock.patch.object(
+                core_watch.shutil, "which", side_effect=lambda name: "/usr/bin/kitty" if name == "kitty" else None
+            ), mock.patch.object(core_watch.subprocess, "Popen") as m_popen_gui:
                 res_gui = core_watch.launch_watch_terminal(
                     run_dir,
                     t,

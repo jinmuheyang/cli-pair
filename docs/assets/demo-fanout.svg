@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 470" width="900" height="470" role="img" aria-labelledby="demo-title demo-desc">
+  <title id="demo-title">cli-pair fanout live progress and structured review comparison</title>
+  <desc id="demo-desc">Terminal preview showing cli_pair.py fanout dispatching a read-only adversarial review to Codex and Claude in parallel, streaming bounded 1-cell monochrome progress to stderr, and outputting deterministic cross-model review overlap to stdout.</desc>
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0d1117"/>
+      <stop offset="100%" stop-color="#111827"/>
+    </linearGradient>
+    <filter id="shadow" x="-2%" y="-2%" width="104%" height="106%">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#000000" flood-opacity="0.32"/>
+    </filter>
+  </defs>
+
+  <style>
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      font-size: 12.5px;
+      white-space: pre;
+    }
+    .title {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+      font-size: 12.5px;
+      font-weight: 600;
+      fill: #9ca3af;
+    }
+    .badge-txt {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+      font-size: 11px;
+      font-weight: 500;
+      fill: #cbd5e1;
+    }
+    .sec-label {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+      font-size: 10.5px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      fill: #64748b;
+    }
+    .dim { fill: #6b7280; }
+    .fg { fill: #e5e7eb; }
+    .bright { fill: #f8fafc; font-weight: 600; }
+    .cyan { fill: #38bdf8; }
+    .green { fill: #34d399; }
+    .amber { fill: #fbbf24; }
+    .red { fill: #f87171; }
+    .purple { fill: #a78bfa; }
+  </style>
+
+  <!-- Terminal Window Frame -->
+  <rect x="12" y="10" width="876" height="446" rx="12" fill="url(#bgGrad)" stroke="#30363d" stroke-width="1.2" filter="url(#shadow)"/>
+
+  <!-- Title Bar -->
+  <path d="M 12 22 Q 12 10 24 10 L 876 10 Q 888 10 888 22 L 888 44 L 12 44 Z" fill="#161b22"/>
+  <line x1="12" y1="44" x2="888" y2="44" stroke="#30363d" stroke-width="1"/>
+  <circle cx="34" cy="27" r="5.5" fill="#ff5f56"/>
+  <circle cx="54" cy="27" r="5.5" fill="#ffbd2e"/>
+  <circle cx="74" cy="27" r="5.5" fill="#27c93f"/>
+  <text x="450" y="31" text-anchor="middle" class="title">cli-pair — parallel read-only adversarial review (Codex + Claude)</text>
+
+  <!-- Command Line -->
+  <text x="30" y="72" class="mono" xml:space="preserve"><tspan class="green">$</tspan><tspan class="fg"> cli_pair.py </tspan><tspan class="cyan">fanout</tspan><tspan class="fg"> --providers auto --cwd ~/app --receipt review --prompt-file review.md</tspan></text>
+
+  <!-- Section: stderr Live Progress -->
+  <text x="30" y="99" class="sec-label">STDERR · BOUNDED LIVE PROGRESS (1-CELL MONOCHROME · 0 POLLING)</text>
+  <line x1="30" y1="106" x2="870" y2="106" stroke="#1f2937" stroke-width="1"/>
+
+  <text x="30" y="128" class="mono" xml:space="preserve"><tspan class="dim">[14:22:01]</tspan> <tspan class="cyan">▸ start</tspan>  <tspan class="fg">fanout 2 providers (codex, claude) | mode=read-only | receipt=review</tspan></text>
+  <text x="30" y="149" class="mono" xml:space="preserve"><tspan class="dim">[14:22:02]</tspan> <tspan class="dim">∙ init </tspan>  <tspan class="purple">[codex] </tspan> <tspan class="fg">thread=019b7a2c... | model=gpt-5.4 | reasoning=xhigh</tspan></text>
+  <text x="30" y="170" class="mono" xml:space="preserve"><tspan class="dim">[14:22:02]</tspan> <tspan class="dim">∙ init </tspan>  <tspan class="cyan">[claude]</tspan> <tspan class="fg">session=8f31d9e4... | model=claude-opus-4-7 | sandbox=on</tspan></text>
+  <text x="30" y="191" class="mono" xml:space="preserve"><tspan class="dim">[14:22:05]</tspan> <tspan class="dim">› read </tspan>  <tspan class="cyan">[claude]</tspan> <tspan class="fg">Read core/auth.py (+2)</tspan></text>
+  <text x="30" y="212" class="mono" xml:space="preserve"><tspan class="dim">[14:22:07]</tspan> <tspan class="dim">$ cmd  </tspan>  <tspan class="purple">[codex] </tspan> <tspan class="fg">git diff --stat main...HEAD</tspan></text>
+  <text x="30" y="233" class="mono" xml:space="preserve"><tspan class="dim">[14:22:18]</tspan> <tspan class="green">✓ ok   </tspan>  <tspan class="purple">[codex] </tspan> <tspan class="fg">2 findings | 16.4s | in=9.2k cached=6.1k out=410</tspan></text>
+  <text x="30" y="254" class="mono" xml:space="preserve"><tspan class="dim">[14:22:21]</tspan> <tspan class="green">✓ ok   </tspan>  <tspan class="cyan">[claude]</tspan> <tspan class="fg">3 findings | 19.1s | in=11.4k cached=7.8k out=520 | $0.08</tspan></text>
+  <text x="30" y="275" class="mono" xml:space="preserve"><tspan class="dim">[14:22:21]</tspan> <tspan class="green">✓ done </tspan>  <tspan class="bright">ok | 2/2 ready | 19.3s | run_dir=~/.cli-pair/runs/fanout/20261230-142201</tspan></text>
+
+  <!-- Section: stdout Structured Summary -->
+  <text x="30" y="308" class="sec-label">STDOUT · STRUCTURED RECEIPT &amp; DETERMINISTIC CROSS-MODEL COMPARISON</text>
+  <line x1="30" y1="315" x2="870" y2="315" stroke="#1f2937" stroke-width="1"/>
+
+  <text x="30" y="336" class="mono" xml:space="preserve"><tspan class="bright">=== FANOUT COMPLETE ===</tspan>  <tspan class="dim">status=</tspan><tspan class="green">ok</tspan>  <tspan class="dim">providers=</tspan><tspan class="fg">codex,claude</tspan>  <tspan class="dim">consensus=</tspan><tspan class="amber">request_changes</tspan></text>
+  <text x="30" y="359" class="mono" xml:space="preserve"><tspan class="green">[2/2 AGREE] </tspan> <tspan class="red">high  </tspan> <tspan class="cyan">core/auth.py:142-158</tspan>  <tspan class="fg">Token refresh race can drop rotation lock</tspan></text>
+  <text x="30" y="380" class="mono" xml:space="preserve"><tspan class="purple">[1/2 codex] </tspan> <tspan class="amber">medium</tspan> <tspan class="cyan">core/worker.py:88   </tspan>  <tspan class="fg">Retry loop omits backoff jitter on HTTP 429</tspan></text>
+  <text x="30" y="401" class="mono" xml:space="preserve"><tspan class="cyan">[1/2 claude]</tspan> <tspan class="dim">low   </tspan> <tspan class="cyan">core/config.py:31   </tspan>  <tspan class="fg">Fallback env parsing accepts empty string</tspan></text>
+
+  <!-- Bottom Feature Pills -->
+  <line x1="12" y1="418" x2="888" y2="418" stroke="#1f2937" stroke-width="1"/>
+  <g transform="translate(30, 426)">
+    <rect x="0" y="0" width="142" height="22" rx="11" fill="#1e293b" stroke="#334155" stroke-width="0.8"/>
+    <text x="71" y="14.5" text-anchor="middle" class="badge-txt">Python 3.9+ stdlib-only</text>
+
+    <rect x="152" y="0" width="132" height="22" rx="11" fill="#1e293b" stroke="#334155" stroke-width="0.8"/>
+    <text x="218" y="14.5" text-anchor="middle" class="badge-txt">3 CLIs · Bidirectional</text>
+
+    <rect x="294" y="0" width="166" height="22" rx="11" fill="#1e293b" stroke="#334155" stroke-width="0.8"/>
+    <text x="377" y="14.5" text-anchor="middle" class="badge-txt">Schema &amp; Line Grounding</text>
+
+    <rect x="470" y="0" width="196" height="22" rx="11" fill="#1e293b" stroke="#334155" stroke-width="0.8"/>
+    <text x="568" y="14.5" text-anchor="middle" class="badge-txt">Zero-Pollution net-delta.patch</text>
+
+    <rect x="676" y="0" width="164" height="22" rx="11" fill="#1e293b" stroke="#334155" stroke-width="0.8"/>
+    <text x="758" y="14.5" text-anchor="middle" class="badge-txt">Managed Git Worktrees</text>
+  </g>
+</svg>

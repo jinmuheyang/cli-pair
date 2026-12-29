@@ -23,10 +23,17 @@ for _p in (
     str(REPO_ROOT / "core"),
     str(REPO_ROOT),
     str(REPO_ROOT / "tools"),
+    str(REPO_ROOT / "tests"),
 ):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+from _test_helpers import (  # noqa: E402
+    apply_isolated_home_env,
+    can_create_dir_symlinks,
+    remove_symlink_safe,
+    write_python_cli,
+)
 import build_dist  # noqa: E402
 import cli_pair  # noqa: E402
 import cli_pair_pkg.cli as pkg_cli  # noqa: E402
@@ -41,13 +48,12 @@ from providers.codex import adapter as codex_adapter  # noqa: E402
 
 
 def _make_fake_cli(directory: Path, name: str, version_line: str) -> Path:
-    script = directory / name
-    script.write_text(
-        f"#!{sys.executable}\nimport sys\nif '--version' in sys.argv:\n    print({version_line!r})\nraise SystemExit(0)\n",
-        encoding="utf-8",
+    return write_python_cli(
+        directory,
+        name,
+        f"import sys\nif '--version' in sys.argv:\n    print({version_line!r})\nraise SystemExit(0)\n",
+        exact_posix_name=name,
     )
-    os.chmod(script, 0o755)
-    return script
 
 
 def _isolated_env(home: Path, *, extra: dict[str, str] | None = None) -> dict[str, str]:
@@ -77,8 +83,7 @@ def _isolated_env(home: Path, *, extra: dict[str, str] | None = None) -> dict[st
         "AGY_PREFLIGHT_URL",
     }
     env = {k: v for k, v in os.environ.items() if k not in drop_keys}
-    env["HOME"] = str(home)
-    env["USERPROFILE"] = str(home)
+    apply_isolated_home_env(env, home)
     if extra:
         env.update(extra)
     return env
@@ -233,13 +238,13 @@ class DoctorTests(unittest.TestCase):
             t = Path(tmp).resolve()
             home = t / "home"
             home.mkdir()
-            # Use `.exe` suffix so `_is_executable_file` accepts it when `sys.platform == "win32"` is patched.
+            # On POSIX, `.exe` passes `_is_executable_file` under mocked `win32` without triggering
+            # `_prepare_popen_command`'s `cmd.exe` wrapper; on real Windows, `write_python_cli` returns `.cmd`.
             fake_claude = _make_fake_cli(t, "fake_claude.exe", "claude 2.0.0")
 
             buf = io.StringIO()
-            with (
-                mock.patch.dict(os.environ, _isolated_env(home), clear=True),
-                mock.patch.object(claude_config.sys, "platform", "win32"),
+            with mock.patch.dict(os.environ, _isolated_env(home), clear=True), mock.patch.object(
+                claude_config.sys, "platform", "win32"
             ):
                 with contextlib.redirect_stdout(buf):
                     rc = claude_adapter.main(["doctor", "--claude-bin", str(fake_claude), "--json"])
@@ -331,7 +336,10 @@ class DoctorTests(unittest.TestCase):
             build_dist.build_all(repo_root=REPO_ROOT, dist_root=built_dist)
             skills_dir = t / "skills"
             skills_dir.mkdir()
-            (skills_dir / "cli-pair").symlink_to(built_dist / "cli-pair")
+            if can_create_dir_symlinks(t):
+                (skills_dir / "cli-pair").symlink_to(built_dist / "cli-pair", target_is_directory=True)
+            else:
+                shutil.copytree(built_dist / "cli-pair", skills_dir / "cli-pair")
             shutil.copytree(built_dist / "codex-pair", skills_dir / "codex-pair")
             installed_entry = skills_dir / "cli-pair" / "scripts" / "cli_pair.py"
 
@@ -360,9 +368,8 @@ class DoctorTests(unittest.TestCase):
 
             # --network mocked PASS on single provider -> exit 0
             buf_net_ok = io.StringIO()
-            with (
-                mock.patch.dict(os.environ, env, clear=True),
-                mock.patch.object(claude_adapter, "preflight_network_check", return_value=(True, "api.anthropic.com reachable (HTTP 200)")),
+            with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(
+                claude_adapter, "preflight_network_check", return_value=(True, "api.anthropic.com reachable (HTTP 200)")
             ):
                 with contextlib.redirect_stdout(buf_net_ok):
                     rc_ok = cli_pair.main(["doctor", "--provider", "claude", "--network", "--json"], entrypoint=installed_entry)
@@ -373,9 +380,8 @@ class DoctorTests(unittest.TestCase):
 
             # --network mocked FAIL when binary found and no other errors -> exit 3 (NETWORK_ERROR)
             buf_net_fail = io.StringIO()
-            with (
-                mock.patch.dict(os.environ, env, clear=True),
-                mock.patch.object(claude_adapter, "preflight_network_check", return_value=(False, "connection refused")),
+            with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(
+                claude_adapter, "preflight_network_check", return_value=(False, "connection refused")
             ):
                 with contextlib.redirect_stdout(buf_net_fail):
                     rc_fail = cli_pair.main(["doctor", "--provider", "claude", "--network", "--json"], entrypoint=installed_entry)
@@ -386,9 +392,8 @@ class DoctorTests(unittest.TestCase):
 
             # Multi-provider with 0 usable providers where the found binary failed ONLY on --network -> exit 3
             buf_multi_net = io.StringIO()
-            with (
-                mock.patch.dict(os.environ, env, clear=True),
-                mock.patch.object(claude_adapter, "preflight_network_check", return_value=(False, "offline")),
+            with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(
+                claude_adapter, "preflight_network_check", return_value=(False, "offline")
             ):
                 with contextlib.redirect_stdout(buf_multi_net):
                     rc_mfail = cli_pair.main(["doctor", "--network", "--json"], entrypoint=installed_entry)
@@ -435,6 +440,8 @@ class InstallerTests(unittest.TestCase):
         self.assertFalse((empty_home / ".codex" / "skills").exists())
 
     def test_install_symlink_reinstall_sibling_warning_conflict_force_and_uninstall(self) -> None:
+        if not can_create_dir_symlinks(self.tmp):
+            self.skipTest("directory symlinks unavailable on this host (requires Windows Developer Mode)")
         home = self.tmp / "home"
         home.mkdir()
         (home / ".claude" / "skills").mkdir(parents=True)
@@ -523,8 +530,8 @@ class InstallerTests(unittest.TestCase):
         # 3b. Unrelated symlink at host skill path ALSO blocks WITHOUT --force
         unrelated_dir = self.tmp / "unrelated_skill"
         unrelated_dir.mkdir()
-        (home / ".codex" / "skills" / "cli-pair").unlink()
-        (home / ".codex" / "skills" / "cli-pair").symlink_to(unrelated_dir)
+        remove_symlink_safe(home / ".codex" / "skills" / "cli-pair")
+        (home / ".codex" / "skills" / "cli-pair").symlink_to(unrelated_dir, target_is_directory=True)
         err_unrel = io.StringIO()
         with mock.patch.dict(os.environ, env, clear=True):
             with contextlib.redirect_stderr(err_unrel):
@@ -731,9 +738,8 @@ class InstallerTests(unittest.TestCase):
             real_replace(src, dst)
 
         err_buf = io.StringIO()
-        with (
-            mock.patch.dict(os.environ, env, clear=True),
-            mock.patch.object(installer.os, "replace", side_effect=_flaky_replace),
+        with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(
+            installer.os, "replace", side_effect=_flaky_replace
         ):
             with contextlib.redirect_stderr(err_buf):
                 rc_fail = installer.main(
@@ -764,9 +770,8 @@ class InstallerTests(unittest.TestCase):
                 raise OSError("simulated Phase 1 copy error")
             return real_copytree(src, dst, **kwargs)
 
-        with (
-            mock.patch.dict(os.environ, fresh_env, clear=True),
-            mock.patch.object(installer.shutil, "copytree", side_effect=_fail_second_copy),
+        with mock.patch.dict(os.environ, fresh_env, clear=True), mock.patch.object(
+            installer.shutil, "copytree", side_effect=_fail_second_copy
         ):
             with contextlib.redirect_stderr(io.StringIO()):
                 rc_p1 = installer.main(
@@ -790,9 +795,8 @@ class InstallerTests(unittest.TestCase):
             real_replace(src, dst)
 
         err_rb = io.StringIO()
-        with (
-            mock.patch.dict(os.environ, env, clear=True),
-            mock.patch.object(installer.os, "replace", side_effect=_fail_swap_and_restore),
+        with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(
+            installer.os, "replace", side_effect=_fail_swap_and_restore
         ):
             with contextlib.redirect_stderr(err_rb):
                 rc_rb = installer.main(
@@ -810,42 +814,52 @@ class InstallerTests(unittest.TestCase):
         preserved_backups = list((home / ".claude" / "skills").glob(".cli-pair-host-stage-*/old_backup/SENTINEL_OLD.txt"))
         self.assertEqual(len(preserved_backups), 1)
 
-    def test_uninstall_preserves_symlink_target_referent_and_blocks_protected_ancestors(self) -> None:
-        home = self.tmp / "safe_un_home"
+    def test_install_copy_mode_conflict_reinstall_and_uninstall(self) -> None:
+        """Unconditional copy-mode install/reinstall/conflict/uninstall coverage (no symlink privilege needed)."""
+        home = self.tmp / "copy_only_home"
+        home.mkdir()
+        (home / ".claude" / "skills").mkdir(parents=True)
+        runs_dir = home / ".cli-pair" / "runs" / "codex" / "20261229-010101-copy01"
+        runs_dir.mkdir(parents=True)
+        (runs_dir / "meta.json").write_text('{"status": "ok"}\n', encoding="utf-8")
+        env = _isolated_env(home)
+
+        out1 = io.StringIO()
+        with mock.patch.dict(os.environ, env, clear=True):
+            with contextlib.redirect_stdout(out1):
+                rc1 = installer.main(
+                    ["--source", str(self.source_bundle), "--hosts", "claude", "--copy", "--skip-doctor", "--json"]
+                )
+        self.assertEqual(rc1, 0)
+        claude_skill = home / ".claude" / "skills" / "cli-pair"
+        self.assertFalse(claude_skill.is_symlink())
+        self.assertTrue((claude_skill / "SKILL.md").is_file())
+
+        # Re-running --copy updates idempotently without --force
+        out2 = io.StringIO()
+        with mock.patch.dict(os.environ, env, clear=True):
+            with contextlib.redirect_stdout(out2):
+                rc2 = installer.main(
+                    ["--source", str(self.source_bundle), "--hosts", "claude", "--copy", "--skip-doctor", "--json"]
+                )
+        self.assertEqual(rc2, 0)
+        self.assertEqual(json.loads(out2.getvalue())["hosts"][0]["state"], "update_existing_copy")
+
+        # Uninstall removes copy & target_dir while preserving runs/
+        out_un = io.StringIO()
+        with mock.patch.dict(os.environ, env, clear=True):
+            with contextlib.redirect_stdout(out_un):
+                rc_un = installer.main(["--uninstall", "--hosts", "claude", "--json"])
+        self.assertEqual(rc_un, 0)
+        self.assertFalse(claude_skill.exists())
+        self.assertTrue((runs_dir / "meta.json").is_file())
+
+    def test_uninstall_blocks_protected_descendants(self) -> None:
+        home = self.tmp / "safe_un_desc_home"
         home.mkdir()
         env = _isolated_env(home)
 
-        # 1. Symlink --target-dir pointing to a real bundle:
-        #    - Without --force: skips and preserves both symlink and referent
-        #    - With --force: unlinks ONLY symlink, preserving referent!
-        real_bundle = self.tmp / "real_bundle_elsewhere"
-        shutil.copytree(self.source_bundle, real_bundle)
-        sym_target = self.tmp / "symlinked_target"
-        sym_target.symlink_to(real_bundle)
-
-        out_skip = io.StringIO()
-        with mock.patch.dict(os.environ, env, clear=True):
-            with contextlib.redirect_stdout(out_skip):
-                rc_skip = installer.main(
-                    ["--uninstall", "--hosts", "claude", "--target-dir", str(sym_target), "--json"]
-                )
-        self.assertEqual(rc_skip, 0)
-        self.assertEqual(json.loads(out_skip.getvalue())["target_action"], "skipped_symlink")
-        self.assertTrue(sym_target.is_symlink())
-        self.assertTrue((real_bundle / "SKILL.md").is_file())
-
-        out_force = io.StringIO()
-        with mock.patch.dict(os.environ, env, clear=True):
-            with contextlib.redirect_stdout(out_force):
-                rc_force = installer.main(
-                    ["--uninstall", "--hosts", "claude", "--target-dir", str(sym_target), "--force", "--json"]
-                )
-        self.assertEqual(rc_force, 0)
-        self.assertEqual(json.loads(out_force.getvalue())["target_action"], "unlinked_symlink")
-        self.assertFalse(sym_target.exists() or sym_target.is_symlink())
-        self.assertTrue((real_bundle / "SKILL.md").is_file())
-
-        # 2. Bundle-shaped directory nested inside protected runtime/legacy roots MUST be rejected
+        # Bundle-shaped directory nested inside protected runtime/legacy roots MUST be rejected
         for protected_descendant in (
             home / ".cli-pair" / "runs" / "codex" / "cli-pair",
             home / ".cli-pair" / "worktrees" / "claude" / "cli-pair",
@@ -869,17 +883,54 @@ class InstallerTests(unittest.TestCase):
             self.assertNotEqual(rc_bad, 0, f"Should refuse protected descendant: {protected_descendant}")
             self.assertTrue((protected_descendant / "SKILL.md").is_file())
 
-        # 3. Protected runtime root that is ITSELF a symlink MUST still be rejected even with --force,
+    def test_uninstall_preserves_symlink_target_referent_and_blocks_protected_symlink_root(self) -> None:
+        if not can_create_dir_symlinks(self.tmp):
+            self.skipTest("directory symlinks unavailable on this host (requires Windows Developer Mode)")
+        home = self.tmp / "safe_un_home"
+        home.mkdir()
+        env = _isolated_env(home)
+
+        # 1. Symlink --target-dir pointing to a real bundle:
+        #    - Without --force: skips and preserves both symlink and referent
+        #    - With --force: unlinks ONLY symlink, preserving referent!
+        real_bundle = self.tmp / "real_bundle_elsewhere"
+        shutil.copytree(self.source_bundle, real_bundle)
+        sym_target = self.tmp / "symlinked_target"
+        sym_target.symlink_to(real_bundle, target_is_directory=True)
+
+        out_skip = io.StringIO()
+        with mock.patch.dict(os.environ, env, clear=True):
+            with contextlib.redirect_stdout(out_skip):
+                rc_skip = installer.main(
+                    ["--uninstall", "--hosts", "claude", "--target-dir", str(sym_target), "--json"]
+                )
+        self.assertEqual(rc_skip, 0)
+        self.assertEqual(json.loads(out_skip.getvalue())["target_action"], "skipped_symlink")
+        self.assertTrue(sym_target.is_symlink())
+        self.assertTrue((real_bundle / "SKILL.md").is_file())
+
+        out_force = io.StringIO()
+        with mock.patch.dict(os.environ, env, clear=True):
+            with contextlib.redirect_stdout(out_force):
+                rc_force = installer.main(
+                    ["--uninstall", "--hosts", "claude", "--target-dir", str(sym_target), "--force", "--json"]
+                )
+        self.assertEqual(rc_force, 0)
+        self.assertEqual(json.loads(out_force.getvalue())["target_action"], "unlinked_symlink")
+        self.assertFalse(sym_target.exists() or sym_target.is_symlink())
+        self.assertTrue((real_bundle / "SKILL.md").is_file())
+
+        # 2. Protected runtime root that is ITSELF a symlink MUST still be rejected even with --force,
         #    and host symlinks MUST NOT be mutated before target validation fails!
         external_runs = self.tmp / "external_runs_storage"
         external_runs.mkdir()
         runs_symlink = home / ".cli-pair" / "runs"
-        shutil.rmtree(runs_symlink)
-        runs_symlink.symlink_to(external_runs)
+        runs_symlink.parent.mkdir(parents=True, exist_ok=True)
+        runs_symlink.symlink_to(external_runs, target_is_directory=True)
 
         host_claude_link = home / ".claude" / "skills" / "cli-pair"
         host_claude_link.parent.mkdir(parents=True, exist_ok=True)
-        host_claude_link.symlink_to(runs_symlink)
+        host_claude_link.symlink_to(runs_symlink, target_is_directory=True)
 
         err_sym_root = io.StringIO()
         with mock.patch.dict(os.environ, env, clear=True):
@@ -890,6 +941,34 @@ class InstallerTests(unittest.TestCase):
         self.assertNotEqual(rc_sym_root, 0)
         self.assertTrue(runs_symlink.is_symlink())
         self.assertTrue(host_claude_link.is_symlink())
+
+        # 3. Direct real-filesystem check of `_unlink_symlink` on a real directory symlink
+        dir_target = self.tmp / "unlink_dir_referent"
+        dir_target.mkdir()
+        (dir_target / "keep.txt").write_text("keep\n", encoding="utf-8")
+        dir_link = self.tmp / "unlink_dir_link"
+        dir_link.symlink_to(dir_target, target_is_directory=True)
+        installer._unlink_symlink(dir_link)
+        self.assertFalse(dir_link.exists() or dir_link.is_symlink())
+        self.assertTrue((dir_target / "keep.txt").is_file())
+
+    def test_unlink_symlink_falls_back_to_rmdir_for_windows_dir_symlinks(self) -> None:
+        fake_link = mock.MagicMock(spec=Path)
+        fake_link.unlink.side_effect = PermissionError("Access is denied")
+        fake_link.is_symlink.return_value = True
+
+        with mock.patch.object(installer.sys, "platform", "win32"):
+            installer._unlink_symlink(fake_link)
+        fake_link.rmdir.assert_called_once_with()
+
+        # On POSIX, PermissionError MUST propagate without calling rmdir
+        fake_posix = mock.MagicMock(spec=Path)
+        fake_posix.unlink.side_effect = PermissionError("EACCES")
+        fake_posix.is_symlink.return_value = True
+        with mock.patch.object(installer.sys, "platform", "linux"):
+            with self.assertRaises(PermissionError):
+                installer._unlink_symlink(fake_posix)
+        fake_posix.rmdir.assert_not_called()
 
 
 class DoctorAdversarialRegressionTests(unittest.TestCase):
@@ -940,12 +1019,12 @@ class DoctorAdversarialRegressionTests(unittest.TestCase):
             t = Path(tmp).resolve()
             home = t / "home"
             home.mkdir()
-            # Use `.exe` suffix so `_is_executable_file` accepts it when `sys.platform == "win32"` is patched.
+            # On POSIX, `.exe` passes `_is_executable_file` under mocked `win32` without triggering
+            # `_prepare_popen_command`'s `cmd.exe` wrapper; on real Windows, `write_python_cli` returns `.cmd`.
             fake_agy = _make_fake_cli(t, "fake_agy.exe", "agy 1.6.4")
             buf = io.StringIO()
-            with (
-                mock.patch.dict(os.environ, _isolated_env(home), clear=True),
-                mock.patch.object(agy_config.sys, "platform", "win32"),
+            with mock.patch.dict(os.environ, _isolated_env(home), clear=True), mock.patch.object(
+                agy_config.sys, "platform", "win32"
             ):
                 with contextlib.redirect_stdout(buf):
                     rc = agy_adapter.main(["doctor", "--agy-bin", str(fake_agy), "--json"])
@@ -959,12 +1038,12 @@ class DoctorAdversarialRegressionTests(unittest.TestCase):
             t = Path(tmp).resolve()
             home = t / "home"
             home.mkdir()
-            broken_cli = t / "broken_codex"
-            broken_cli.write_text(
-                f"#!{sys.executable}\nimport sys\nprint('fatal init crash', file=sys.stderr)\nraise SystemExit(127)\n",
-                encoding="utf-8",
+            broken_cli = write_python_cli(
+                t,
+                "broken_codex",
+                "import sys\nprint('fatal init crash', file=sys.stderr)\nraise SystemExit(127)\n",
+                exact_posix_name="broken_codex",
             )
-            os.chmod(broken_cli, 0o755)
 
             # 1. Non-zero exit from --version -> status error, exit 1
             buf = io.StringIO()
@@ -979,18 +1058,20 @@ class DoctorAdversarialRegressionTests(unittest.TestCase):
             self.assertTrue(any("127" in e for e in prov["errors"]))
 
             # 2. Timeout and OSError from --version -> status error, exit 1
-            silent_ok_cli = t / "silent_codex"
-            silent_ok_cli.write_text(f"#!{sys.executable}\nraise SystemExit(0)\n", encoding="utf-8")
-            os.chmod(silent_ok_cli, 0o755)
+            silent_ok_cli = write_python_cli(
+                t,
+                "silent_codex",
+                "raise SystemExit(0)\n",
+                exact_posix_name="silent_codex",
+            )
 
             for exc_obj, expected_substr in (
                 (subprocess.TimeoutExpired(cmd=["silent_codex", "--version"], timeout=5.0), "timed out"),
                 (OSError("exec format error"), "failed to start"),
             ):
                 buf_err = io.StringIO()
-                with (
-                    mock.patch.dict(os.environ, _isolated_env(home), clear=True),
-                    mock.patch("pair_core.doctor.subprocess.run", side_effect=exc_obj),
+                with mock.patch.dict(os.environ, _isolated_env(home), clear=True), mock.patch(
+                    "pair_core.doctor.subprocess.run", side_effect=exc_obj
                 ):
                     with contextlib.redirect_stdout(buf_err):
                         rc_err = codex_adapter.main(["doctor", "--codex-bin", str(silent_ok_cli), "--json"])

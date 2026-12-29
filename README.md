@@ -1,10 +1,17 @@
 # cli-pair
 
+[![CI](https://github.com/jinmuheyang/cli-pair/actions/workflows/ci.yml/badge.svg)](https://github.com/jinmuheyang/cli-pair/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/jinmuheyang/cli-pair)](https://github.com/jinmuheyang/cli-pair/releases)
+[![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B%20stdlib--only-3776ab.svg)](https://www.python.org/)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](./LICENSE)
+
+**English** | [简体中文](./README_zh.md) · [Changelog](./CHANGELOG.md)
 
 Pair your AI coding agent with **OpenAI Codex CLI**, **Claude Code CLI**, and **Antigravity CLI (`agy`)** from a single, zero-dependency skill.
 
-Delegate multi-file implementations and test-guarded fix loops, get independent read-only adversarial code reviews, run blind second-opinion design discussions, or split parallel tasks into isolated Git worktrees — all asynchronously with zero polling and no third-party Python packages.
+Delegate multi-file implementations and test-guarded fix loops, get independent read-only adversarial code reviews, fan out one review prompt across 2–3 models in parallel, run blind second-opinion design discussions, or isolate parallel tasks in managed Git worktrees — all asynchronously with zero polling and no third-party Python packages.
+
+![cli-pair fanout live progress and structured review comparison](./docs/assets/demo-fanout.svg)
 
 ## Choose Your Package
 
@@ -18,6 +25,24 @@ Install the unified `cli-pair` skill if you use more than one CLI, or pick a sta
 | **`agy-pair`** | Pairing with Antigravity CLI (`agy`) only | [`jinmuheyang/agy-pair`](https://github.com/jinmuheyang/agy-pair) |
 
 All four packages share the same runtime directory (`~/.cli-pair/`), so switching between standalone packages and unified `cli-pair` requires no data migration.
+
+## How It Works
+
+```mermaid
+flowchart LR
+    Host["Host Agent<br/>(Antigravity / Claude Code / Codex)"] --> Router["cli-pair<br/>Recursion Guard · Headless Sandbox"]
+
+    Router --> Single["Single-CLI Delegation<br/>(--worktree or in-place)"]
+    Router --> Fanout["Read-Only Fan-Out<br/>(2-3 Peer CLIs in Parallel)"]
+    Router --> Peer["Blind Peer Review<br/>(Independent Views + 1 Cross-Exam)"]
+
+    Single --> Providers["Local Peer CLIs<br/>codex · claude · agy"]
+    Fanout --> Providers
+    Peer --> Providers
+
+    Providers --> Stderr["stderr: Live Progress<br/>(1-Cell Monochrome · Bounded · Redacted)"]
+    Providers --> Stdout["stdout: Structured Output<br/>(JSON Receipts · Overlap Diff · net-delta.patch)"]
+```
 
 ## What You Can Do
 
@@ -49,13 +74,26 @@ Once installed, just ask your host agent in plain language — you don't need to
 | `--ephemeral` runs | Native | Native | Emulated (`conversations clean`) |
 | Multimodal `--image` | Yes | Yes | Yes |
 | Managed `--worktree` | Yes | Yes | Yes |
+| Per-run `net-delta.patch` | Yes (zero `.git/` writes) | Yes (zero `.git/` writes) | Yes (zero `.git/` writes) |
 | Structured receipts (`review` / `task`) | Yes | Yes | Yes |
+
+## How `cli-pair` Compares
+
+Different tools optimize for different workflows. Here is how `cli-pair` compares with other popular multi-CLI tools so you can pick the right fit:
+
+| Dimension | `cli-pair` | [`openai/codex-plugin-cc`](https://github.com/openai/codex-plugin-cc) | [`keli-wen/cospan`](https://github.com/keli-wen/cospan) | [`aarondfrancis/counselors`](https://github.com/aarondfrancis/counselors) |
+|---|---|---|---|---|
+| **Form factor** | Pure cross-host Agent Skill + CLI (no edits to host settings/hooks; installs only the skill link/copy) | Official Claude Code plugin (`/codex:*`) | CLI + multi-host plugins + MCP + IDE sidebar | Standalone multi-CLI prompt fan-out CLI |
+| **Runtime & install** | **Python 3.9+ stdlib only** (0 external packages; `uvx`, `install.sh`/`install.ps1`, or `git clone`) | Node.js 18.18+ (Claude Code `/plugin marketplace`) | Node.js (`npm install -g`) | Standalone binary (Homebrew / install script) or Node.js (`npm`) |
+| **Supported CLIs & direction** | Bidirectional across **Codex, Claude Code, Antigravity (`agy`)** + standalone single-CLI repos | **Claude Code → Codex** | Multi-harness (Claude, Codex, Antigravity, DeepSeek, Grok, etc.) | Fan-out to local CLIs (Claude, Codex, Gemini, Amp, custom) |
+| **Signature workflows** | Coding, fix loops, schema-validated & line-grounded reviews, blind peer, read-only `fanout`, managed `--worktree`, zero-pollution `net-delta.patch` | Native `/codex:review`, `/codex:adversarial-review`, `/codex:rescue`, session transfer | Async orchestration, programmable `.mjs` `cospan-flow` pipelines, shared worktree sidebar | Fast parallel opinion/review fan-out into a unified output folder |
+| **Best fit when…** | You want one zero-dependency skill that works identically across Antigravity, Claude Code, and Codex with strict sandboxing and clean diff/patch artifacts | You live exclusively in Claude Code and want OpenAI's official `/codex:*` slash commands | You want programmable pipelines, MCP/sidebar UI, or broader model harnesses | You primarily want lightweight parallel second opinions across many local CLIs |
 
 ## Requirements
 
 - **Python 3.9+** (standard library only; no `pip install` required)
 - **At least one supported CLI** installed locally and signed in (`codex`, `claude`, or `agy`)
-- **Git** (optional; required only when using `--worktree`)
+- **Git** (optional; required only for `--worktree` and `net-delta.patch`)
 
 ## Installation
 
@@ -126,6 +164,7 @@ python3 ~/.cli-pair/skill/cli-pair/scripts/cli_pair.py codex start --cwd /tmp --
 - **Sandboxed & headless by default**: Background runs isolate desktop/browser tools so they never hijack your cursor or active browser window (opt in explicitly with `--allow-desktop`).
 - **Explicit approval for high-impact flags**: Flags like `--mode full-access`, `--trust`, `--no-sandbox`, `--allow-desktop`, `--allow-nested`, and `--watch-terminal` require explicit user confirmation.
 - **No accidental self-loops**: Built-in host detection and call-stack depth guards prevent a CLI from calling itself recursively.
+- **Secret-safe & clean terminal output**: Live `stderr` progress and `watch` outputs strip terminal control sequences, redact secrets (URL credentials, bearer tokens, API keys, structured tool-input secrets), and degrade gracefully to ASCII on legacy consoles while keeping `stdout` strictly structured.
 - **Clean shared state**: Logs and managed worktrees live under `~/.cli-pair/{runs,worktrees}/<provider>` (overridable via `--runs-root`, `--worktrees-root`, `CLI_PAIR_*`, or `CLI_PAIR_HOME`). Existing legacy folders (`~/.gemini/codex-pair-*`, `~/.claude-pair/*`) are left untouched.
 
 ## Manual CLI Quick Reference
@@ -151,12 +190,30 @@ python3 ~/.cli-pair/skill/cli-pair/scripts/cli_pair.py prune --all --days 14 --k
 For full configuration, environment overrides, exit codes, and detailed usage guides:
 - Unified guide: [`dist/cli-pair/GUIDE.md`](./dist/cli-pair/GUIDE.md)
 - Provider guides: [Codex](./dist/codex-pair/GUIDE.md) · [Claude Code](./dist/claude-pair/GUIDE.md) · [Antigravity CLI](./dist/agy-pair/GUIDE.md)
+- Release history: [`CHANGELOG.md`](./CHANGELOG.md)
 
 ---
 
 ## Development & Contributing
 
 This repository is the Single Source of Truth (SSOT) for all four generated skill bundles under `dist/`. Edit only `core/`, `providers/`, `orchestrator/cli_pair/`, `cli_pair_pkg/`, `install.py`, `tools/`, and `tests/` — never edit files inside `dist/` by hand.
+
+```mermaid
+flowchart LR
+    subgraph SSOT["SSOT Sources"]
+        Core["core/<br/>pair_core · protocols · schemas"]
+        Prov["providers/<br/>codex · claude · agy"]
+        Orch["orchestrator/cli_pair/<br/>cli_pair.py · fanout.py"]
+    end
+
+    Build["tools/build_dist.py<br/>(deterministic · 0 drift)"]
+
+    SSOT --> Build
+    Build --> D1["dist/cli-pair/<br/>(unified bundle)"]
+    Build --> D2["dist/codex-pair/<br/>→ jinmuheyang/codex-pair"]
+    Build --> D3["dist/claude-pair/<br/>→ jinmuheyang/claude-pair"]
+    Build --> D4["dist/agy-pair/<br/>→ jinmuheyang/agy-pair"]
+```
 
 ```bash
 # 1. Rebuild all 4 self-contained bundles under dist/

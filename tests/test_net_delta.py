@@ -8,7 +8,6 @@ import io
 import json
 import os
 import shutil
-import stat
 import subprocess
 import sys
 import tempfile
@@ -18,10 +17,11 @@ from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CORE_ROOT = REPO_ROOT / "core"
-for p in (str(REPO_ROOT), str(CORE_ROOT)):
+for p in (str(REPO_ROOT), str(CORE_ROOT), str(REPO_ROOT / "tests")):
     if p not in sys.path:
         sys.path.insert(0, p)
 
+from _test_helpers import apply_isolated_home_env, write_python_cli  # noqa: E402
 from pair_core.git_ops import (  # noqa: E402
     NET_DELTA_PATCH_FILENAME,
     GitNetDeltaTracker,
@@ -55,6 +55,7 @@ def _init_repo(repo: Path, *, commit: bool = True) -> None:
     _git(repo, ["init"])
     _git(repo, ["config", "user.email", "test@example.com"])
     _git(repo, ["config", "user.name", "Test User"])
+    _git(repo, ["config", "core.autocrlf", "false"])
     if commit:
         (repo / "a.txt").write_text("line1\nline2\nline3\n", encoding="utf-8")
         (repo / "b.txt").write_text("keep or delete\n", encoding="utf-8")
@@ -78,9 +79,16 @@ def _git_index_bytes(repo: Path) -> bytes | None:
     return idx.read_bytes() if idx.is_file() else None
 
 
-def _make_executable(path: Path, body: str) -> None:
-    path.write_text(body, encoding="utf-8")
-    path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+def _make_executable(path: Path, body: str) -> Path:
+    return write_python_cli(path.parent, path.name, body, exact_posix_name=path.name)
+
+
+def _clean_provider_env() -> dict[str, str]:
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("PAIR_", "CODEX_", "CLAUDE", "ANTIGRAVITY", "AGY_"))}
+    for k in ("CLI_PAIR_HOME", "CLI_PAIR_RUNS_ROOT", "CLI_PAIR_WORKTREES_ROOT"):
+        env.pop(k, None)
+    apply_isolated_home_env(env)
+    return env
 
 
 class TestGitNetDeltaTracker(unittest.TestCase):
@@ -710,9 +718,8 @@ class TestProviderNetDeltaIntegration(unittest.TestCase):
             (repo / "a.txt").write_text("PRE_USER\nline2\nline3\n", encoding="utf-8")
             (repo / "user_dirty.txt").write_text("keep separate\n", encoding="utf-8")
 
-            fake_codex = base / "fake_codex.py"
-            _make_executable(
-                fake_codex,
+            fake_codex = _make_executable(
+                base / "fake_codex.py",
                 """#!/usr/bin/env python3
 import json, sys
 from pathlib import Path
@@ -730,7 +737,7 @@ print(json.dumps({"type": "turn.completed", "usage": {"input_tokens": 10, "outpu
 """,
             )
             runs_root = base / "codex_runs"
-            env = {k: v for k, v in os.environ.items() if not k.startswith(("PAIR_", "CODEX_", "CLAUDE", "ANTIGRAVITY"))}
+            env = _clean_provider_env()
             with mock.patch.dict(os.environ, env, clear=True):
                 rc, out, err = self._run_capture(
                     codex_adapter.main,
@@ -807,9 +814,8 @@ print(json.dumps({"type": "turn.completed", "usage": {"input_tokens": 10, "outpu
             _init_repo(repo)
             (repo / "user_dirty.txt").write_text("user pre-existing\n", encoding="utf-8")
 
-            fake_claude = base / "fake_claude.py"
-            _make_executable(
-                fake_claude,
+            fake_claude = _make_executable(
+                base / "fake_claude.py",
                 """#!/usr/bin/env python3
 import json, os, sys
 from pathlib import Path
@@ -823,7 +829,7 @@ print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "re
             )
             run_dir = base / "claude_write"
             ro_dir = base / "claude_ro"
-            env = {k: v for k, v in os.environ.items() if not k.startswith(("PAIR_", "CODEX_", "CLAUDE", "ANTIGRAVITY"))}
+            env = _clean_provider_env()
             with mock.patch.dict(os.environ, env, clear=True):
                 rc, out, err = self._run_capture(
                     claude_adapter.main,
@@ -883,9 +889,8 @@ print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "re
             _init_repo(repo)
             (repo / "user_dirty.txt").write_text("user pre-existing\n", encoding="utf-8")
 
-            fake_agy = base / "fake_agy.py"
-            _make_executable(
-                fake_agy,
+            fake_agy = _make_executable(
+                base / "fake_agy.py",
                 """#!/usr/bin/env python3
 import json, sys
 from pathlib import Path
@@ -900,7 +905,7 @@ print(json.dumps({"type": "result", "status": "SUCCESS", "result": "Done by fake
             )
             run_dir = base / "agy_write"
             ro_dir = base / "agy_ro"
-            env = {k: v for k, v in os.environ.items() if not k.startswith(("PAIR_", "CODEX_", "CLAUDE", "ANTIGRAVITY"))}
+            env = _clean_provider_env()
             with mock.patch.dict(os.environ, env, clear=True):
                 rc, out, err = self._run_capture(
                     agy_adapter.main,
@@ -961,9 +966,8 @@ print(json.dumps({"type": "result", "status": "SUCCESS", "result": "Done by fake
             _init_repo(repo)
             (repo / "a.txt").write_text("dirty\nline2\nline3\n", encoding="utf-8")
 
-            fake_codex = base / "fake_codex.py"
-            _make_executable(
-                fake_codex,
+            fake_codex = _make_executable(
+                base / "fake_codex.py",
                 """#!/usr/bin/env python3
 import json, sys
 from pathlib import Path
@@ -983,7 +987,7 @@ print(json.dumps({"type": "turn.completed"}), flush=True)
                 if self_tracker._tmp_dir is not None:
                     created_tmp_dirs.append(self_tracker._tmp_dir)
 
-            env = {k: v for k, v in os.environ.items() if not k.startswith(("PAIR_", "CODEX_", "CLAUDE", "ANTIGRAVITY"))}
+            env = _clean_provider_env()
             with mock.patch.dict(os.environ, env, clear=True):
                 with mock.patch.object(GitNetDeltaTracker, "capture_pre", _spy_capture_pre):
                     with mock.patch("providers.codex.runner.tail_text", side_effect=KeyboardInterrupt):

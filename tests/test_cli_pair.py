@@ -15,10 +15,17 @@ from pathlib import Path
 from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-for p in (str(REPO_ROOT / "orchestrator" / "cli_pair"), str(REPO_ROOT / "core"), str(REPO_ROOT), str(REPO_ROOT / "tools")):
+for p in (
+    str(REPO_ROOT / "orchestrator" / "cli_pair"),
+    str(REPO_ROOT / "core"),
+    str(REPO_ROOT),
+    str(REPO_ROOT / "tools"),
+    str(REPO_ROOT / "tests"),
+):
     if p not in sys.path:
         sys.path.insert(0, p)
 
+from _test_helpers import apply_isolated_home_env, can_create_dir_symlinks, write_python_cli  # noqa: E402
 import build_dist  # noqa: E402
 import cli_pair  # noqa: E402
 import sync_public_repos  # noqa: E402
@@ -29,6 +36,9 @@ from pair_core.contract import ExitCode  # noqa: E402
 def _clean_env(extra: dict[str, str] | None = None) -> dict[str, str]:
     env = {k: v for k, v in os.environ.items() if k not in core_common.RESERVED_GUARD_ENV_KEYS}
     env.pop("PYTHONPATH", None)
+    for k in ("CODEX_HOME", "CLAUDE_CONFIG_DIR", "AGY_SETTINGS_PATH"):
+        env.pop(k, None)
+    apply_isolated_home_env(env)
     if extra:
         env.update(extra)
     return env
@@ -51,9 +61,7 @@ class CliPairOrchestratorTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             t = Path(tmp).resolve()
-            fake_bin = t / "fake_bin.py"
-            fake_bin.write_text(f"#!{sys.executable}\nraise SystemExit(0)\n", encoding="utf-8")
-            os.chmod(fake_bin, 0o755)
+            fake_bin = write_python_cli(t, "fake_bin.py", "raise SystemExit(0)")
 
             for prov in ("codex", "claude", "agy"):
                 out_buf = io.StringIO()
@@ -138,10 +146,13 @@ class CliPairOrchestratorTests(unittest.TestCase):
             if mono_dist_entry.is_file():
                 self.assertEqual(cli_pair.detect_sibling_pair_skills(mono_dist_entry), [])
 
-            # Inside an installed skills/ dir with symlinked cli-pair -> dist/cli-pair, warning triggers!
+            # Inside an installed skills/ dir with symlinked (or copied) cli-pair, warning triggers!
             skills_dir = t / "skills"
             skills_dir.mkdir(parents=True)
-            (skills_dir / "cli-pair").symlink_to(built_dist / "cli-pair")
+            if can_create_dir_symlinks(t):
+                (skills_dir / "cli-pair").symlink_to(built_dist / "cli-pair", target_is_directory=True)
+            else:
+                shutil.copytree(built_dist / "cli-pair", skills_dir / "cli-pair")
             shutil.copytree(built_dist / "codex-pair", skills_dir / "codex-pair")
             installed_entry = skills_dir / "cli-pair" / "scripts" / "cli_pair.py"
             self.assertEqual(cli_pair.detect_sibling_pair_skills(installed_entry), ["codex-pair"])
@@ -158,9 +169,7 @@ class CliPairOrchestratorTests(unittest.TestCase):
             self.assertIn("standalone sibling skill(s) detected", res.stderr)
 
             # Compatibility shim forwards cleanly
-            fake_bin = t / "fake_agy.py"
-            fake_bin.write_text(f"#!{sys.executable}\nraise SystemExit(0)\n", encoding="utf-8")
-            os.chmod(fake_bin, 0o755)
+            fake_bin = write_python_cli(t, "fake_agy.py", "raise SystemExit(0)")
             shim = skills_dir / "cli-pair" / "scripts" / "agy_run.py"
             res_shim = subprocess.run(
                 [
@@ -219,6 +228,8 @@ class CliPairOrchestratorTests(unittest.TestCase):
             # Symlink target inside destination repo MUST be rejected cleanly
             outside = t / "outside.txt"
             outside.write_text("secret\n", encoding="utf-8")
+            if not can_create_dir_symlinks(t):
+                self.skipTest("symlinks unavailable on this host (requires Windows Developer Mode)")
             (dst / "SKILL.md").unlink()
             (dst / "SKILL.md").symlink_to(outside)
             with self.assertRaises(ValueError):

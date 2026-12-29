@@ -14,9 +14,11 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 TOOLS_DIR = REPO_ROOT / "tools"
-if str(TOOLS_DIR) not in sys.path:
-    sys.path.insert(0, str(TOOLS_DIR))
+for _p in (str(TOOLS_DIR), str(REPO_ROOT / "tests")):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
+from _test_helpers import write_python_cli  # noqa: E402
 import build_dist  # noqa: E402
 
 _UNRESOLVED_RE = re.compile(r"\{\{[A-Z0-9_/#-]+\}\}")
@@ -107,12 +109,11 @@ class DistParityTests(unittest.TestCase):
                 tmp_path = Path(tmp).resolve()
                 isolated = tmp_path / skill_name
                 shutil.copytree(bundle_src, isolated)
-                fake_bin = tmp_path / f"fake_{prov_name}.py"
-                fake_bin.write_text(
-                    f"#!{sys.executable}\nimport sys\nif '--version' in sys.argv: print('{prov_name} 1.0.0-test')\nraise SystemExit(0)\n",
-                    encoding="utf-8",
+                fake_bin = write_python_cli(
+                    tmp_path,
+                    f"fake_{prov_name}.py",
+                    f"import sys\nif '--version' in sys.argv: print('{prov_name} 1.0.0-test')\nraise SystemExit(0)\n",
                 )
-                os.chmod(fake_bin, 0o755)
                 work_dir = tmp_path / "work"
                 work_dir.mkdir()
                 fake_home = tmp_path / "home"
@@ -197,12 +198,12 @@ class DistParityTests(unittest.TestCase):
             fake_home.mkdir()
             fake_bin_dir = tmp_path / "bin"
             fake_bin_dir.mkdir()
-            fake_codex = fake_bin_dir / "codex"
-            fake_codex.write_text(
-                f"#!{sys.executable}\nimport sys\nif '--version' in sys.argv: print('codex 9.9.9-test')\nraise SystemExit(0)\n",
-                encoding="utf-8",
+            fake_codex = write_python_cli(
+                fake_bin_dir,
+                "codex",
+                "import sys\nif '--version' in sys.argv: print('codex 9.9.9-test')\nraise SystemExit(0)\n",
+                exact_posix_name="codex",
             )
-            os.chmod(fake_codex, 0o755)
 
             env = _clean_subproc_env()
             env["HOME"] = str(fake_home)

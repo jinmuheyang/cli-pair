@@ -122,6 +122,10 @@ class StateRootResolutionTests(unittest.TestCase):
                 # Legacy directory remains untouched on disk
                 self.assertTrue((legacy_codex / "20260101-000000-abcdef").is_dir())
 
+            # PermissionError when probing a restricted ~/.gemini dir fails open (returns None)
+            with mock.patch.object(common, "legacy_provider_root", side_effect=PermissionError("EPERM")):
+                self.assertIsNone(common.find_non_empty_legacy_root("codex", "runs"))
+
 
 class RecursionAndHostDetectionTests(unittest.TestCase):
     def test_hop1_host_detection_precedence_and_self_call_block(self) -> None:
@@ -237,9 +241,13 @@ class ReceiptsAndGitOpsTests(unittest.TestCase):
             )
 
             cfgs = {p: _make_dummy_ops_config(p) for p in ("codex", "claude", "agy")}
+            iso_home = t / "iso_home"
+            iso_home.mkdir()
             with mock.patch.dict(
                 os.environ,
                 {
+                    "HOME": str(iso_home),
+                    "USERPROFILE": str(iso_home),
                     "CODEX_PAIR_RUNS_ROOT": str(runs_codex),
                     "CLI_PAIR_HOME": str(t / "unified_home"),
                 },

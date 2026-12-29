@@ -17,10 +17,11 @@ from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CORE_DIR = REPO_ROOT / "core"
-for p in (str(CORE_DIR), str(REPO_ROOT)):
+for p in (str(CORE_DIR), str(REPO_ROOT), str(REPO_ROOT / "tests")):
     if p not in sys.path:
         sys.path.insert(0, p)
 
+from _test_helpers import apply_isolated_home_env, write_python_cli  # noqa: E402
 from pair_core import common as core_common  # noqa: E402
 from pair_core.contract import ExitCode  # noqa: E402
 from providers.agy import adapter as agy_adapter  # noqa: E402
@@ -29,16 +30,24 @@ from providers.agy import config as agy_config  # noqa: E402
 
 def _clean_env(extra: dict[str, str] | None = None) -> dict[str, str]:
     env = {k: v for k, v in os.environ.items() if k not in core_common.RESERVED_GUARD_ENV_KEYS}
+    for k in (
+        "AGY_SETTINGS_PATH",
+        "AGY_BIN",
+        "CLI_PAIR_HOME",
+        "CLI_PAIR_RUNS_ROOT",
+        "CLI_PAIR_WORKTREES_ROOT",
+        "AGY_PAIR_RUNS_ROOT",
+        "AGY_PAIR_WORKTREES_ROOT",
+    ):
+        env.pop(k, None)
+    apply_isolated_home_env(env)
     if extra:
         env.update(extra)
     return env
 
 
 def _write_fake_agy(tmp: Path, name: str, body: str) -> Path:
-    script = tmp / name
-    script.write_text(f"#!{sys.executable}\n{body}\n", encoding="utf-8")
-    os.chmod(script, 0o755)
-    return script
+    return write_python_cli(tmp, name, body)
 
 
 def _run_main_captured(
@@ -325,6 +334,8 @@ def on_int(signum, frame):
     sys.stderr.flush()
     raise SystemExit(1)
 signal.signal(signal.SIGINT, on_int)
+if hasattr(signal, "SIGBREAK"):
+    signal.signal(signal.SIGBREAK, on_int)
 print(json.dumps({{"event": "init", "conversation_id": "cid-int-1", "init": {{"cwd": ".", "tools": []}}}}), flush=True)
 pathlib.Path({str(ready_file)!r}).write_text("ready")
 time.sleep(30)

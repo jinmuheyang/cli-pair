@@ -1,6 +1,11 @@
 # claude-pair
 
+[![CI](https://github.com/jinmuheyang/cli-pair/actions/workflows/ci.yml/badge.svg)](https://github.com/jinmuheyang/cli-pair/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/jinmuheyang/claude-pair)](https://github.com/jinmuheyang/claude-pair/releases)
+[![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B%20stdlib--only-3776ab.svg)](https://www.python.org/)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](./LICENSE)
+
+[中文指南 (GUIDE.md)](./GUIDE.md) · [Monorepo 中文说明](https://github.com/jinmuheyang/cli-pair/blob/main/README_zh.md) · [Changelog](https://github.com/jinmuheyang/cli-pair/blob/main/CHANGELOG.md)
 
 Pair your AI coding agent (Antigravity, Codex CLI, or any shell-capable host) with local **Claude Code CLI** — zero external dependencies, zero polling.
 

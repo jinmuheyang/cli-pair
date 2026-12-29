@@ -1,0 +1,9 @@
+# Enforce consistent LF line endings across macOS, Linux, and Windows checkouts
+# so `python tools/build_dist.py --check` stays byte-deterministic everywhere.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.zip binary
+*.gz binary
