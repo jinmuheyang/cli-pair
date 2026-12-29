@@ -1,47 +1,32 @@
-# Antigravity CLI (`agy`) Operations, Interrupts & Recovery
+# Live Control, Maintenance & Recovery
 
-Reference for live monitoring, graceful interrupt, maintenance, and failure recovery on `agy_run.py` (or `cli_pair.py agy`).
+On-demand reference for live inspection, graceful interrupt, run/worktree maintenance, sandbox-blocked visual QA, and failure recovery. Run `agy_run.py <subcommand> --help` for full flags (`resume` accepts `--conversation-id`, `--conversation`, `--session-id`, or `--thread-id`).
 
-## Live Monitoring & Graceful Interrupt
+## Live Inspection & Graceful Interrupt
 
-`agy` does **not** support mid-turn `steer` or headless `fork` (`/fork` is TUI-only; both exit `2`). Live runs DO expose a wrapper-side control channel for `status` and graceful `SIGINT` `interrupt`:
+Use only when the user asks to check progress or stop an active run early:
 
-```bash
-agy_run.py status --run-dir <run_dir> [--json]
-agy_run.py watch --run-dir <run_dir> [--no-follow]
-agy_run.py interrupt --run-dir <run_dir>
-```
+- **Inspect progress**: `agy_run.py status [--run-dir <run_dir>]` (or `agy_run.py watch [--run-dir <run_dir>] --no-follow` for a one-shot event dump; live `watch` blocks, so reserve interactive tailing for the user's terminal or approved `--watch-terminal`).
+- **Stop early**: `agy_run.py interrupt [--run-dir <run_dir>]` — sends graceful `SIGINT` (`CTRL_BREAK_EVENT` on Windows); the interrupted run exits `5` while preserving `conversation_id` and logs for `resume`.
+- **Redirect a running task**: run `interrupt` followed by `resume` (re-pass `--mode read-only` if the original run was read-only); `steer` and headless `fork` exit `2`.
 
-- `interrupt` signals the `agy` process group with `SIGINT` (POSIX) or `CTRL_BREAK_EVENT` (Windows). When requested by the wrapper, `agy 1.6.4`'s `ERROR` / `error: interrupted` result is normalized to wrapper status `interrupted` (exit `5`) with `conversation_id` and logs preserved for `resume --conversation-id <id>`.
-- Unrequested `ERROR` exits always return exit `1`, never `5`.
+## Run, Worktree & Archive Maintenance
 
-## Runs, Worktrees & Pruning
+State defaults to `~/.cli-pair/{runs,worktrees}/agy`; see `agy_run.py <subcommand> --help` for path/env overrides.
 
-Default unified state roots: `~/.cli-pair/runs/agy` and `~/.cli-pair/worktrees/agy` (overridable via `--runs-root`/`--worktrees-root`, `AGY_PAIR_{RUNS,WORKTREES}_ROOT`, `CLI_PAIR_{RUNS,WORKTREES}_ROOT`, or `CLI_PAIR_HOME`).
+- **List conversations & usage**: `agy_run.py runs`
+- **Audit lingering worktrees**: `agy_run.py worktrees --existing-only` (remove via `worktree.md` Guardrail 4)
+- **Clean old finished archives**: `agy_run.py prune --dry-run` (active runs and runs with active managed worktrees are untouched)
 
-```bash
-agy_run.py runs [--active] [--limit 20] [--json]
-agy_run.py worktrees [--existing-only] [--dirty-only] [--json]
-agy_run.py prune --days 14 --keep 20 --dry-run
-```
+## Sandbox-Blocked Render / Visual QA
 
-`prune` skips active runs and any run whose managed Git worktree still exists on disk or in `git worktree list`.
+`agy_run.py` runs **headless** with `mcp(*)`, `execute_url(*)`, and `download_url(*)` denied by default. When a render or browser step is blocked, keep `agy` headless: have `agy` produce the source artifact, render or inspect UI in the host agent, then run `agy_run.py resume --cwd <project> --conversation-id <UUID> --image <png> --prompt-file <file>` to close visual QA (obtain explicit user approval before passing `--allow-desktop`).
 
-## Failure & Soft-Denial Recovery
+## Recovery
 
-1. **Exit `0` with `permission_denials` or `sandbox_degraded=True`**:
-   - In headless mode (`agy -p`), tools requiring ungranted approval are **soft-denied** while `agy` still exits `0`. Inspect `permission_denials` in stdout/`meta.json`, `events.jsonl`, and `stderr.log` — never treat a soft-denied run as a clean pass!
-   - If `sandbox_degraded=True` in `workspace-write` (host lacks OS terminal sandbox, e.g. restricted Linux container or older Windows), `proceed-in-sandbox` degrades to `request-review` and auto-denies shell commands. Obtain explicit user approval before passing `--no-sandbox` or switching modes.
-   - If an attached `--image` was denied by a user-global `permissions.deny` rule, inspect `permission_denials` and resolve the rule instead of accepting a blind review.
-2. **Exit `1` (`error`, `timeout`, `idle_timeout`)**:
-   - Inspect `stderr.log` and `events.jsonl`. On `idle_timeout` or partial progress, `resume --conversation-id <id>` or distill verified progress into a fresh `start`.
-3. **Exit `2` (config, capability, or guard blocked)**:
-   - Triggered by: `fork`/`steer` (unsupported in headless `agy`), hop-1 self-invocation (`ANTIGRAVITY_AGENT` set without `--allow-nested`), `PAIR_CALL_STACK` / `PAIR_MAX_DEPTH` block, or conflicting broad `command(*)` allow rules in `~/.gemini/antigravity-cli/settings.json` during `read-only` mode.
-4. **Exit `3` (`network_error`)**:
-   - Preflight HTTPS check failed or startup connection dropped (clean managed worktrees are auto-removed). Verify connectivity or auth (`agy login --status`) before retrying.
-5. **Exit `5` (`interrupted`)**:
-   - Graceful user-requested interrupt; `conversation_id` and logs are intact for `resume`.
-6. **Sandbox-blocked UI / visual verification**:
-   - `agy_run.py` runs headless with `mcp(*)`, `execute_url(*)`, and `download_url(*)` denied by default. Keep live browser/UI inspection in the host agent (or pass local screenshots via `--image <file>`) unless the user explicitly approves `--allow-desktop`.
-7. **`--ephemeral` cleanup**:
-   - Emulated post-run via `agy conversations clean --yes <id>` with `stdin=DEVNULL`. Check `ephemeral_cleanup_ok` in `meta.json` if debugging leftover conversations; cleanup failure never masks the run's primary exit code.
+- **Exit `0` with `permission_denials` or `sandbox_degraded=True`**: in headless mode, unapproved tools are **soft-denied** while `agy` still exits `0`. Treat soft-denied runs as incomplete/blocked: inspect `permission_denials` (`meta.json`), `events.jsonl`, and `stderr.log`, then narrow scope / pass `--add-dir` or obtain explicit user approval before relaxing permissions (`--no-sandbox` / `--mode full-access`). If `sandbox_degraded=True` in `workspace-write`, the host lacks an OS terminal sandbox and auto-denies shell commands — pause for approval before passing `--no-sandbox`. If an attached `--image` was denied by a user-global `permissions.deny` rule, resolve that rule and re-run rather than accepting a blind review.
+- **Exit `1` (`error`, `timeout`, or `idle_timeout`)**: inspect `stderr.log` and `events.jsonl`; `resume` with the preserved `conversation_id` (re-pass `--mode read-only` if the original run was read-only) or distill verified progress into a fresh `start`.
+- **Exit `2` (usage/config, capability, or guard blocked — no `run_dir` created)**: triggered by `fork`/`steer`, hop-1 self-invocation (`ANTIGRAVITY_AGENT`) or `PAIR_CALL_STACK` / `PAIR_MAX_DEPTH`, or fail-closed `read-only` conflicts (`toolPermission == "always-proceed"` or broad `command(*)` / `unsandboxed(*)` allow rules in `~/.gemini/antigravity-cli/settings.json`, or `--settings` setting `agentMode != ""`). On recursion guards, stop for explicit `--allow-nested` approval; on `settings.json` conflicts, ask the user to tighten the persistent setting rather than bypassing `read-only`.
+- **Exit `3` (`network_error`)**: preflight HTTPS check failed (no `run_dir` created) or startup connection dropped (clean managed worktrees are auto-removed). Verify connectivity and `agy login --status` before retrying.
+- **Exit `5` (`interrupted`)**: wrapper-requested graceful interrupt; `conversation_id` and logs are intact for `resume` (re-pass `--mode read-only` if the original run was read-only).
+- **`--ephemeral` cleanup**: emulated post-run via `agy conversations clean --yes <id>`; check `ephemeral_cleanup_ok` in `meta.json` if debugging leftover conversations (cleanup failure never masks the primary exit code).

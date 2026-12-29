@@ -118,7 +118,7 @@ npx skills add jinmuheyang/claude-pair --skill claude-pair
 1. **会话隔离与 `resume` 边界**
    - `resume` 只用于**同一个任务**的紧凑返工循环（通常 1–3 轮）或 Peer 模式的交叉质证（最多 1 轮）；想试备选方案用 `fork`；换新任务、做独立 review / Peer 协作、或返工 2–3 轮仍跑偏时，果断提炼最新状态并 `start` 新会话。
 2. **自定义网关 / 代理报 `StructuredOutput` 或 `error_max_structured_output_retries`**
-   - 部分第三方兼容网关无法正确处理原生 `--json-schema` 对应的 `StructuredOutput` 工具调用；加上 `--no-native-json-schema` 即可切回正文 JSON 提取与本地 Schema 校验。
+   - 部分第三方兼容网关无法正确处理原生 `--json-schema` 对应的 `StructuredOutput` 工具调用；加上 `--no-native-json-schema` 即可切回正文 JSON 提取与本地 Schema 校验（注意该参数不会自动向提示词注入 Schema，需同时在 prompt 或 `--append-system-prompt` 中指示输出符合目标 Schema 的单个 JSON 代码块）。
 3. **沙箱内权限拒绝（`permission_denials`）**
    - 若摘要或 `meta.json` 出现 `permission_denials`，先核实是不是 `read-only` 白名单或 OS 沙箱按预期拦住了写入/越权命令；确需放行时优先用最小范围的 `--allowed-tools` 或 `--add-dir`，切勿未经确认直接上 `--no-sandbox` 或 `--mode full-access`。
 4. **Worktree 必知细节**

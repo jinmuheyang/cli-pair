@@ -174,6 +174,54 @@ class DistParityTests(unittest.TestCase):
                 )
                 self.assertEqual(res_shim.returncode, 0, f"{prov} shim failed: {res_shim.stderr}")
 
+            res_agy_help = subprocess.run(
+                [sys.executable, str(isolated / "scripts" / "cli_pair.py"), "agy", "--help"],
+                cwd=str(work_dir),
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=False,
+            )
+            self.assertEqual(res_agy_help.returncode, 0, res_agy_help.stderr)
+            self.assertIn("usage: cli_pair.py agy", res_agy_help.stdout)
+
+    def test_dist_markdown_invariants(self) -> None:
+        dist_root = REPO_ROOT / "dist"
+        md_files = sorted(dist_root.rglob("*.md"))
+        self.assertTrue(md_files, "No generated Markdown files found under dist/")
+
+        for md in md_files:
+            text = md.read_text(encoding="utf-8")
+            self.assertEqual(_UNRESOLVED_RE.findall(text), [], f"Unresolved tokens in {md}")
+            self.assertNotIn("the the ", text.lower(), f"Double-article typo in {md}")
+
+        for peer_md in sorted(dist_root.glob("*/references/peer.md")):
+            text = peer_md.read_text(encoding="utf-8")
+            self.assertIn("resume --mode read-only", text, f"Missing read-only resume in {peer_md}")
+
+        for prov in ("codex", "claude", "agy"):
+            prov_ops = dist_root / "cli-pair" / "references" / "providers" / f"{prov}.md"
+            self.assertTrue(prov_ops.is_file(), f"Missing unified provider ops doc: {prov_ops}")
+            text = prov_ops.read_text(encoding="utf-8")
+            self.assertIn(f"cli_pair.py {prov}", text, f"Missing unified dispatch cmd in {prov_ops}")
+            for standalone_cmd in ("codex_run.py", "claude_run.py", "agy_run.py"):
+                self.assertNotIn(
+                    standalone_cmd,
+                    text,
+                    f"Standalone entrypoint {standalone_cmd!r} leaked into {prov_ops}",
+                )
+
+        agy_skill = (dist_root / "agy-pair" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIsNone(re.search(r"\bsteer\b", agy_skill), "dist/agy-pair/SKILL.md leaked `steer`")
+        self.assertIsNone(re.search(r"\bfork\b", agy_skill), "dist/agy-pair/SKILL.md leaked `fork`")
+
+        unified_wt = (dist_root / "cli-pair" / "references" / "worktree.md").read_text(encoding="utf-8")
+        self.assertIn(
+            "`cli_pair.py <provider> start --worktree` (or `fork --worktree` on `codex`/`claude`)",
+            unified_wt,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

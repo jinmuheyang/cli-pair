@@ -16,9 +16,9 @@ python3 scripts/agy_run.py start --cwd /abs/project --mode read-only --receipt r
 python3 scripts/agy_run.py resume --cwd /abs/project --conversation-id <UUID> --prompt-file /abs/followup.md
 
 # 4. Inspect or interrupt an active run
-python3 scripts/agy_run.py status --run-dir <run_dir>
-python3 scripts/agy_run.py watch --run-dir <run_dir>
-python3 scripts/agy_run.py interrupt --run-dir <run_dir>
+python3 scripts/agy_run.py status [--run-dir <run_dir>]
+python3 scripts/agy_run.py watch [--run-dir <run_dir>]
+python3 scripts/agy_run.py interrupt [--run-dir <run_dir>]
 
 # 5. Audit runs, worktrees, and prune old archives
 python3 scripts/agy_run.py runs --limit 20

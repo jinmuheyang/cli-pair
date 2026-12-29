@@ -199,7 +199,8 @@ def main(
     prefix_args: tuple[str, ...] = (),
 ) -> int:
     configure_utf8_stdio()
-    parser = build_parser()
+    prog = " ".join([entrypoint.name, *prefix_args]) if entrypoint is not None else None
+    parser = build_parser(prog=prog)
     # Allow `fork` to pass arbitrary extra flags cleanly before returning exit 2
     if argv is not None and argv and argv[0] == "fork":
         print(

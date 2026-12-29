@@ -1,20 +1,97 @@
 # cli-pair
 
-Unified multi-CLI orchestration skill and zero-dependency Python runtime for delegating heavy coding, test-guarded fix loops, independent `read-only` adversarial reviews, blind peer collaboration, and managed detached Git worktrees across **Codex CLI**, **Claude Code CLI**, and **Antigravity CLI (`agy`)**.
+One skill for pairing your AI coding agent with **OpenAI Codex CLI**, **Claude Code CLI**, and **Antigravity CLI (`agy`)** — Python 3.9+ stdlib-only, zero external dependencies.
 
-## Why `cli-pair` (Option 3A′)?
-- **1× context load, zero routing collision**: one unified `SKILL.md` replaces installing three overlapping skills on multi-CLI hosts, with a compact 1-hop Provider Delta table inline and provider ops docs loaded only on recovery/control.
-- **Unified state root (`~/.cli-pair/`)**: all runs and managed worktrees live under `~/.cli-pair/{runs,worktrees}/<provider>` (non-destructive toward legacy `~/.gemini/codex-pair-*` and `~/.claude-pair/*` folders).
-- **Provider-scoped CLI + cross-provider maintenance**:
-  ```bash
-  python3 scripts/cli_pair.py codex start --cwd /abs/project --mode read-only --receipt review --prompt-file /abs/prompt.md
-  python3 scripts/cli_pair.py claude start --cwd /abs/project --worktree --receipt task --prompt-file /abs/prompt.md
-  python3 scripts/cli_pair.py agy start --cwd /abs/project --mode read-only --ephemeral --prompt-file /abs/prompt.md
-  python3 scripts/cli_pair.py runs --all
-  python3 scripts/cli_pair.py worktrees --all --existing-only
-  python3 scripts/cli_pair.py prune --all --days 14 --keep 20 --dry-run
-  ```
-- **Backward-compatible shims**: `scripts/{codex,claude,agy}_run.py` forward transparently to `cli_pair.py <provider> ...`.
-- **Cross-host packaging**: works out-of-the-box on Antigravity, Claude Code (`.claude-plugin/plugin.json`), and OpenAI Codex CLI (Python 3.9+ stdlib-only).
+> Only need a single CLI? Standalone single-provider repositories are also available at [`codex-pair`](https://github.com/jinmuheyang/codex-pair), [`claude-pair`](https://github.com/jinmuheyang/claude-pair), and [`agy-pair`](https://github.com/jinmuheyang/agy-pair). Source and tests live in [`jinmuheyang/cli-pair`](https://github.com/jinmuheyang/cli-pair).
 
-See [GUIDE.md](./GUIDE.md) for installation, host setup, environment overrides, and exit-code details.
+## What You Can Do
+
+- **Heavy coding & migrations**: Lock the plan and interfaces in your main agent, delegate multi-file edits to a peer CLI, and verify the resulting diff and tests.
+- **Test-guarded fix loops**: Drive failing test suites to green across iterative `resume` rounds without weakening assertions.
+- **Independent read-only code reviews (`standard` or `adversarial`)**: Audit diffs or modules in a sandboxed read-only session with schema-validated JSON findings and file/line verification.
+- **Blind peer collaboration**: Get an unanchored second opinion on architecture, RFCs, or agent rules — each model writes its independent view first, cross-examines substantive disagreements in at most one round, and synthesizes consensus vs. open decisions.
+- **Isolated parallel Git worktrees**: Run parallel tasks or multi-wave dependent changes in managed detached worktrees without modifying your working tree until you approve.
+
+## Example Prompts
+
+You don't need to run scripts manually — just ask your host agent in natural language:
+
+- *"Ask Codex to run a read-only adversarial review on my current diff and verify every finding against the source."*
+- *"Lock the blueprint first, then use `cli-pair` to have Claude fix the failing tests without relaxing any assertions."*
+- *"Run a blind peer review of `docs/rfc.md` with Antigravity CLI, cross-examine disagreements, and summarize the options."*
+- *"Run tasks A and B in parallel `--worktree` sessions with Codex and show me both diffs before applying."*
+
+## Supported CLIs & Capabilities
+
+| Feature | Codex (`codex`) | Claude Code (`claude`) | Antigravity (`agy`) |
+|---|---|---|---|
+| `start` & `resume` | Yes (`--thread-id`) | Yes (`--session-id`) | Yes (`--conversation-id`) |
+| Session `fork` | Yes | Yes | No (TUI-only in `agy`) |
+| Live `status` & `interrupt` | Yes (`--backend app-server`) | Yes (`--backend stream`) | Yes (graceful `SIGINT`) |
+| Mid-turn `steer` | Yes (`--backend app-server`) | Yes (`--backend stream`) | No (use `interrupt` + `resume`) |
+| `--ephemeral` runs | Native | Native | Emulated (`conversations clean`) |
+| Multimodal `--image` | Yes | Yes | Yes |
+| Managed `--worktree` | Yes | Yes | Yes |
+| Structured receipts (`review` / `task`) | Yes | Yes | Yes |
+
+## Requirements
+
+- **Python 3.9+** (standard library only; zero `pip` dependencies)
+- **At least one local CLI** installed and signed in (`codex`, `claude`, or `agy`)
+- **Git** (required only for `--worktree` workflows)
+
+## Installation
+
+Copy or symlink this `cli-pair/` directory into your host agent's skills folder:
+
+```bash
+# Antigravity
+ln -s /path/to/cli-pair ~/.gemini/config/skills/cli-pair
+
+# Claude Code (also includes .claude-plugin/plugin.json for plugin loading)
+ln -s /path/to/cli-pair ~/.claude/skills/cli-pair
+
+# Codex CLI
+ln -s /path/to/cli-pair ~/.codex/skills/cli-pair
+```
+
+> **Upgrading from standalone `codex-pair`, `claude-pair`, or `agy-pair`?** Remove or disable the standalone sibling directories in the same `skills/` folder so your agent only routes through `cli-pair`.
+
+Verify the installation without running any live tasks:
+
+```bash
+python3 scripts/cli_pair.py providers
+python3 scripts/cli_pair.py codex start --cwd /tmp --dry-run
+```
+
+## Safety & Shared State
+
+- **Headless & sandboxed by default**: Desktop/browser automation tools stay off unless you explicitly approve `--allow-desktop`; elevated flags (`--mode full-access`, `--trust`, `--no-sandbox`, `--allow-nested`, `--watch-terminal`) require explicit approval.
+- **Recursion & self-call guard**: Blocks accidental self-invocation (e.g., Claude calling Claude) unless `--allow-nested` is explicitly approved.
+- **Unified state directory**: Run logs and managed worktrees live under `~/.cli-pair/{runs,worktrees}/<provider>` (overridable via `--runs-root`, `--worktrees-root`, provider/unified env vars, or `CLI_PAIR_HOME`). Existing legacy directories are never moved or deleted.
+
+## Manual CLI Quick Reference
+
+```bash
+# Run or resume a task directly
+python3 scripts/cli_pair.py codex start --cwd /abs/project --mode read-only --receipt review --prompt-file /abs/prompt.md
+python3 scripts/cli_pair.py claude start --cwd /abs/project --worktree --receipt task --prompt-file /abs/prompt.md
+python3 scripts/cli_pair.py agy start --cwd /abs/project --mode read-only --ephemeral --prompt-file /abs/prompt.md
+
+# Watch live progress or inspect/clean up across all providers
+python3 scripts/cli_pair.py codex watch   # or claude / agy
+python3 scripts/cli_pair.py runs --all
+python3 scripts/cli_pair.py worktrees --all --existing-only
+python3 scripts/cli_pair.py prune --all --days 14 --keep 20 --dry-run
+```
+
+For backward compatibility with single-provider scripts, `scripts/codex_run.py`, `scripts/claude_run.py`, and `scripts/agy_run.py` forward transparently to `cli_pair.py <provider> ...`.
+
+## Bundle Structure
+
+- [SKILL.md](./SKILL.md) — Unified multi-CLI skill definition and workflow
+- [GUIDE.md](./GUIDE.md) — Setup details, state root precedence, recursion guard, and exit codes
+- [references/](./references/) — Protocol guides (`review.md`, `peer.md`, `worktree.md`) and per-provider operations (`providers/{codex,claude,agy}.md`)
+- [schemas/](./schemas/) — JSON Schemas for `review` and `task` receipts
+- [scripts/cli_pair.py](./scripts/cli_pair.py) — Unified CLI runner (plus compatibility wrappers `codex_run.py`, `claude_run.py`, `agy_run.py`)
+- [.claude-plugin/plugin.json](./.claude-plugin/plugin.json) — Claude Code plugin manifest

@@ -181,7 +181,10 @@ def build_standalone_bundle(
     # 2. Provider operations.md & docs
     ops_md = provider_dir / "operations.md"
     if ops_md.is_file():
-        _copy_file(ops_md, bundle_dir / "references" / "operations.md")
+        _write_text(
+            bundle_dir / "references" / "operations.md",
+            render_template(ops_md.read_text(encoding="utf-8"), manifest),
+        )
     docs_dir = provider_dir / "docs"
     for doc_name in ("README.md", "GUIDE.md"):
         doc_path = docs_dir / doc_name
@@ -245,8 +248,10 @@ def build_cli_pair_bundle(
         "display_name": "the target CLI",
         "dispatch_cmd": "cli_pair.py <provider>",
         "session_noun": "session",
+        "session_flag": "--session-id",
         "session_id_key": "session_id",
         "worktree_start_actions": "start|fork",
+        "worktree_start_cmd": "`cli_pair.py <provider> start --worktree` (or `fork --worktree` on `codex`/`claude`)",
         "integration_branch_prefix": "cli-pair",
         "supports_fork": True,
         "supports_mid_turn_steer": True,
@@ -257,10 +262,15 @@ def build_cli_pair_bundle(
         _write_text(bundle_dir / "references" / f"{ref_name}.md", render_template(tmpl, unified_vars))
 
     # 3. Provider operations docs under references/providers/<name>.md
-    for prov_name, prov_dir, _ in providers:
+    for prov_name, prov_dir, manifest in providers:
         ops_md = prov_dir / "operations.md"
         if ops_md.is_file():
-            _copy_file(ops_md, bundle_dir / "references" / "providers" / f"{prov_name}.md")
+            prov_vars = dict(manifest)
+            prov_vars["dispatch_cmd"] = f"cli_pair.py {prov_name}"
+            _write_text(
+                bundle_dir / "references" / "providers" / f"{prov_name}.md",
+                render_template(ops_md.read_text(encoding="utf-8"), prov_vars),
+            )
 
     # 4. Canonical schemas
     for schema_file in sorted(schemas_dir.glob("*.json")):
@@ -290,8 +300,9 @@ def build_cli_pair_bundle(
         "name": "cli-pair",
         "version": "1.0.0",
         "description": (
-            "Unified cross-CLI delegation and orchestration skill for Codex, Claude Code, "
-            "and Antigravity CLI (heavy coding, read-only adversarial review, blind peer, managed worktrees)."
+            "Delegate to local Codex, Claude Code, or Antigravity CLI (agy): heavy coding, "
+            "test-guarded fix loops, read-only code/diff reviews (standard or adversarial), "
+            "blind peer collaboration, and parallel worktrees."
         ),
         "keywords": ["cli-pair", "codex", "claude", "agy", "review", "worktree"],
     }

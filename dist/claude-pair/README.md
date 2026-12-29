@@ -1,27 +1,43 @@
 # claude-pair
 
-Host-agnostic skill for pairing any orchestrator agent (Antigravity, Codex CLI, or other shell-capable hosts) with local **Claude Code CLI** (`claude -p` print and bidirectional `stream-json` modes) across **Delegation** (heavy coding, test-guarded fix loops, independent/adversarial code/diff reviews, `--worktree` isolation, two-tier multi-wave DAGs) and **Blind Peer Collaboration** (unanchored joint design, doc/rule co-review, and cross-examined second opinions) with zero polling.
+Pair your AI coding agent (Antigravity, Codex CLI, or any shell-capable host) with local **Claude Code CLI** — zero external dependencies, zero polling.
 
-## Highlights
+> **Using more than one CLI?** If you also pair with Codex CLI or Antigravity CLI, check out the unified [`cli-pair`](https://github.com/jinmuheyang/cli-pair) skill to manage all three from a single installation.
 
-- **Cross-host neutral & unified `~/.cli-pair/` state**: Works identically from Antigravity, Codex CLI, or generic agent hosts without hardcoded host paths. Default archives and worktrees live under `~/.cli-pair/runs/claude` and `~/.cli-pair/worktrees/claude` (overridable via `--runs-root` / `--worktrees-root`, backward-compatible `CLAUDE_PAIR_RUNS_ROOT` / `CLAUDE_PAIR_WORKTREES_ROOT`, unified `CLI_PAIR_RUNS_ROOT` / `CLI_PAIR_WORKTREES_ROOT`, or `CLI_PAIR_HOME`; any pre-existing legacy `~/.claude-pair/{runs,worktrees}` directories are kept untouched). Built-in hop-1 host self-detection (`CLAUDECODE`, `ANTIGRAVITY_AGENT`, `CODEX_THREAD_ID`/`CODEX_SHELL`) plus `PAIR_CALL_STACK` / `PAIR_MAX_DEPTH` block accidental Claude-in-Claude nesting unless explicitly authorized (`--allow-nested`).
-- **Dual-mode collaboration**:
-  - **Delegation mode**: The host agent handles exploration, blueprints (explicitly separating confirmed constraints from open assumptions with a `blocked` stop rule), exhaustive diff/test/coverage verification, and Git merging while dispatching heavy coding, test-guarded fix loops, `read-only` code/diff audits, and parallel `--worktree` tracks to Claude Code CLI.
-  - **Blind Peer mode**: Treats Claude as an equal second model for joint design, doc/rule co-review, and open-ended trade-offs — persisting the host's independent draft before reading Claude's reply, sending an unanchored freeform prompt, running at most 1 anti-inertia `resume` cross-examination when substantive divergences emerge, fact-checking both divergent and shared premises, and synthesizing consensus, divergences, and next decisions.
-- **Auto CLI discovery & cloud/gateway-aware config**: Finds `claude` via `--claude-bin`, `CLAUDE_BIN`, `PATH`, `~/.local/bin/claude`, Homebrew, or Windows install paths; inherits `~/.claude/settings.json` defaults while supporting `--model`, `--effort`, `--fallback-model`, `--max-budget-usd`, `--settings`, repeatable `--mcp-config`, `--allowed-tools`/`--disallowed-tools`, and multimodal `-i/--image` attachments (base64 over `stream-json`). Preflight checks `ANTHROPIC_BASE_URL` from env or `~/.claude/settings.json` and auto-skips when `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, or `CLAUDE_CODE_USE_FOUNDRY` is enabled.
-- **Dual execution backends (`print` & `stream`) + wrapper-managed `--worktree` + `fork`**: Defaults to single-turn `print` (`claude -p --output-format stream-json --verbose`), and supports persistent bidirectional `stream` (`--input-format stream-json --output-format stream-json`) with a local atomic control channel for live mid-turn `status`, soft-interrupt `steer` (with optional `--image`), and `interrupt` (exit code `5`, session preserved). Supports `start`, `resume`, and `fork` (`--resume <id> --fork-session`, accepting both `--session-id` and `--thread-id` aliases), wrapper-managed detached Git worktrees, and `--idle-timeout` silence hang protection.
-- **Native JSON Schema receipts, gateway fallback & grounding**: Supports `--receipt review` / `--receipt task` (or custom `--output-schema`) via Claude Code's native `--json-schema` (`structured_output`) with stdlib schema validation (`receipt_valid` + `receipt_errors`), a `--no-native-json-schema` text-extraction fallback for gateways/proxies that reject `StructuredOutput`, zero-token path/line grounding pre-checks on review findings (`grounding_warnings`), and automatic `=== GIT DIFF SUMMARY ===` on write/worktree runs.
-- **Headless & sandboxed by default**: Defaults to `--setting-sources user` (opt-in `--trust` to load project/local `.claude/settings.json` hooks/permissions), disables Chrome/external desktop MCPs (opt-in `--allow-desktop`) and `EnterWorktree`/`ExitWorktree`, injects POSIX OS sandbox settings for `workspace-write` and `read-only` on macOS/Linux (Windows relies on `acceptEdits`/tool permission boundaries; opt-in `--no-sandbox`), rejects spoofing of all reserved recursion-guard env vars in `--settings`, and keeps macOS Terminal popups opt-in (`--watch-terminal`).
+## What You Can Do
+
+- **Heavy coding & migrations**: Let your host agent explore the codebase and lock down the blueprint, then delegate multi-file edits to Claude Code and verify the diff, tests, and acceptance criteria.
+- **Test-guarded fix loops**: Hand failing tests to Claude Code and iterate via `resume` until everything passes with assertions intact.
+- **Independent read-only code reviews (`standard` or `adversarial`)**: Get a fresh, sandboxed read-only audit of code or diffs with schema-validated JSON findings and automatic file/line verification.
+- **Blind peer collaboration**: Get an unanchored second opinion on architecture, RFCs, or agent rules — both models write independent views first, cross-examine substantive disagreements in at most one follow-up round, and synthesize consensus vs. trade-offs.
+- **Isolated parallel Git worktrees**: Run side tracks or multi-wave dependent changes in managed detached worktrees without touching your main working tree until you approve.
+
+## Example Prompts
+
+Once installed, just ask your host agent in natural language:
+
+- *"Lock the plan and interfaces first, then use `claude-pair` to have Claude implement the changes and drive the tests to green."*
+- *"Use `claude-pair` to run a read-only adversarial review on my current diff and verify every finding against the source."*
+- *"Do a blind peer review of `docs/design.md` with Claude — think independently first, cross-examine disagreements, and give me the trade-offs."*
+- *"Split tasks A and B into parallel `--worktree` Claude runs and wait for my approval before applying either patch."*
+
+## Key Features & Safety Defaults
+
+- **Automatic CLI & cloud/gateway-aware config**: Finds `claude` via `PATH`, `~/.local/bin/claude`, Homebrew, or Windows install paths (or `--claude-bin` / `CLAUDE_BIN`), inherits `~/.claude/settings.json`, supports `--model`, `--effort`, `--fallback-model`, `--max-budget-usd`, `--image`, and handles custom gateways plus Bedrock, Vertex, and Foundry setups cleanly.
+- **Full session lifecycle**: Supports `start`, `resume`, and `fork` (`--session-id` or `--thread-id`), plus optional `--backend stream` for live mid-turn `status`, soft-interrupt `steer` (with optional `--image`), and graceful `interrupt` (exit `5`).
+- **Native structured receipts & proxy fallback**: Uses Claude Code's native `--json-schema` for `--receipt review`, `--receipt task`, or custom `--output-schema`, with automatic file/line review grounding, automatic `=== GIT DIFF SUMMARY ===`, and `--no-native-json-schema` fallback for proxies that reject `StructuredOutput`.
+- **Headless & sandboxed by default**: Loads only user settings by default (opt-in `--trust` for project hooks/settings), disables Chrome and desktop MCPs (opt-in `--allow-desktop`), enables OS sandboxing on macOS/Linux for `read-only` and `workspace-write`, surfaces tool `permission_denials` cleanly, and blocks accidental self-nesting unless `--allow-nested` is approved.
+- **Clean shared state**: Archives and managed worktrees default to `~/.cli-pair/runs/claude` and `~/.cli-pair/worktrees/claude` (overridable via `--runs-root` / `--worktrees-root`, `CLAUDE_PAIR_*`, `CLI_PAIR_*`, or `CLI_PAIR_HOME`). Existing legacy `~/.claude-pair/*` directories are never moved or deleted.
 
 ## Requirements
 
-- **Python 3.9+** (standard library only; zero third-party pip packages)
+- **Python 3.9+** (standard library only; no `pip install` required)
 - **Claude Code CLI** (`claude`) installed locally and authenticated
-- **Git** (required only for `--worktree` and Tier 2 multi-wave orchestration)
+- **Git** (optional; required only for `--worktree` workflows)
 
 ## Installation
 
-Install into your host's skills directory (or symlink from a shared clone):
+Clone into your host agent's skills directory:
 
 ```bash
 # Antigravity
@@ -30,26 +46,46 @@ git clone https://github.com/jinmuheyang/claude-pair.git ~/.gemini/config/skills
 # Codex CLI
 git clone https://github.com/jinmuheyang/claude-pair.git ~/.codex/skills/claude-pair
 
-# Generic skills installer / custom host directory
+# Generic skills installer
 npx skills add jinmuheyang/claude-pair --skill claude-pair
-# or clone directly to <host_skills_dir>/claude-pair
 ```
 
-Verify CLI discovery and flags with a dry run:
+Verify CLI discovery and flags with a dry run (no live execution, no files created):
 
 ```bash
-<skill_dir>/scripts/claude_run.py start --cwd /tmp --dry-run
+python3 <skill_dir>/scripts/claude_run.py start --cwd /tmp --dry-run
 ```
+
+## Manual CLI Quick Reference
+
+Your agent normally invokes these automatically, or you can inspect and manage runs yourself:
+
+```bash
+# Watch the latest active run live (0 tokens; Ctrl+C leaves the run alive)
+python3 <skill_dir>/scripts/claude_run.py watch
+
+# Check current status, active runs (with token/cost info), or managed worktrees
+python3 <skill_dir>/scripts/claude_run.py status
+python3 <skill_dir>/scripts/claude_run.py runs --active
+python3 <skill_dir>/scripts/claude_run.py worktrees --existing-only
+
+# Steer or gracefully interrupt a running --backend stream task
+python3 <skill_dir>/scripts/claude_run.py steer --message "Keep the public API signature unchanged"
+python3 <skill_dir>/scripts/claude_run.py interrupt
+
+# Preview pruning run archives older than 14 days (keeping the newest 20)
+python3 <skill_dir>/scripts/claude_run.py prune --days 14 --keep 20 --dry-run
+```
+
+See [GUIDE.md](./GUIDE.md) for the full usage guide (in Chinese), including detailed scenarios, defaults, troubleshooting, and exit codes.
 
 ## Bundle Structure
 
-- [SKILL.md](./SKILL.md) — Core skill definition, dispatch gate, session isolation, host dispatch adapter, and zero-polling workflow
-- [references/peer.md](./references/peer.md) — Progressive-disclosure reference for blind peer collaboration (persisted independent draft, max-1-round anti-inertia cross-examination, shared-premise fact-check, dual-perspective synthesis)
-- [references/review.md](./references/review.md) — Progressive-disclosure reference for standard & adversarial `read-only` code/diff reviews, baseline alignment, PoC verification, and targeted fix-diff re-review
-- [references/worktree.md](./references/worktree.md) — Progressive-disclosure reference for `--worktree` guardrails and Tier 1 / Tier 2 multi-wave DAG orchestration
-- [references/operations.md](./references/operations.md) — Progressive-disclosure reference for `--backend stream` live control (`status`/`steer`/`interrupt`), maintenance (`runs`/`worktrees`/`prune`/`watch`), and gateway/sandbox/recursion recovery
-- [schemas/review-receipt.json](./schemas/review-receipt.json) — Strict JSON Schema for structured code review receipts (`confidence`, `line`/`end_line`, `residual_risks`)
-- [schemas/task-receipt.json](./schemas/task-receipt.json) — Strict JSON Schema for structured coding/fix task receipts (`status: completed|partial|blocked`, `open_issues`)
-- [GUIDE.md](./GUIDE.md) — Practical usage guide in Chinese (host installation, scenarios, defaults, pitfalls, and terminal quick reference)
-- [scripts/claude_run.py](./scripts/claude_run.py) — Thin executable CLI entrypoint (`start`, `resume`, `fork`, `watch`, `status`, `steer`, `interrupt`, `runs`, `worktrees`, `prune`)
-- `scripts/pair_core/` & `scripts/providers/claude/` — Self-contained stdlib-only runtime modules
+- [SKILL.md](./SKILL.md) — Core skill definition and workflow
+- [GUIDE.md](./GUIDE.md) — Detailed practical usage guide (Chinese)
+- [references/](./references/) — Protocol guides (`review.md`, `peer.md`, `worktree.md`, `operations.md`)
+- [schemas/](./schemas/) — JSON Schemas for structured `review` and `task` receipts
+- [scripts/claude_run.py](./scripts/claude_run.py) — Executable CLI entrypoint (`start`, `resume`, `fork`, `watch`, `status`, `steer`, `interrupt`, `runs`, `worktrees`, `prune`)
+- `scripts/pair_core/` & `scripts/providers/claude/` — Self-contained Python stdlib runtime
+
+Built from the [`jinmuheyang/cli-pair`](https://github.com/jinmuheyang/cli-pair) monorepo (where the full test suite and build tooling live).
