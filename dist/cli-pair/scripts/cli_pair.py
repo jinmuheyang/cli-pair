@@ -29,6 +29,7 @@ _bootstrap_import_paths()
 
 from pair_core.common import configure_utf8_stdio  # noqa: E402
 from pair_core.contract import ExitCode  # noqa: E402
+from pair_core.doctor import ProviderDoctorConfig, run_doctor  # noqa: E402
 from pair_core.ops import (  # noqa: E402
     ProviderOpsConfig,
     run_prune_all,
@@ -86,6 +87,43 @@ def _maybe_warn_sibling_skills(entrypoint: Path) -> None:
 
 def _all_ops_configs() -> dict[str, ProviderOpsConfig]:
     return {name: mod.get_ops_config() for name, mod in PROVIDER_ADAPTERS.items()}
+
+
+def _all_doctor_configs() -> dict[str, ProviderDoctorConfig]:
+    return {name: mod.get_doctor_config() for name, mod in PROVIDER_ADAPTERS.items()}
+
+
+def _run_doctor_cmd(
+    argv: list[str],
+    *,
+    logical_entry: Path,
+    eff_entry: Path,
+) -> int:
+    parser = argparse.ArgumentParser(
+        prog="cli_pair.py doctor",
+        description="Read-only environment, CLI binary, config, and state root diagnostics.",
+    )
+    parser.add_argument(
+        "--provider",
+        choices=tuple(PROVIDER_ADAPTERS.keys()),
+        default=None,
+        help="Check only a single provider instead of all providers.",
+    )
+    parser.add_argument(
+        "--network",
+        action="store_true",
+        help="Also run read-only HTTPS preflight checks for found provider CLIs.",
+    )
+    parser.add_argument("--json", action="store_true", help="Output diagnostics as JSON.")
+    args = parser.parse_args(argv)
+    siblings = detect_sibling_pair_skills(logical_entry)
+    return run_doctor(
+        args,
+        _all_doctor_configs(),
+        entrypoint=eff_entry,
+        multi_provider=(args.provider is None),
+        sibling_conflicts=siblings,
+    )
 
 
 def _run_providers_info(argv: list[str]) -> int:
@@ -155,6 +193,7 @@ def _run_cross_provider_maintenance(action: str, argv: list[str]) -> int:
 def _print_top_help() -> None:
     print(
         """usage: cli_pair.py <provider> <action> [options...]
+       cli_pair.py doctor [--provider <codex|claude|agy>] [--network] [--json]
        cli_pair.py <runs|worktrees|prune> --all [options...]
        cli_pair.py providers [--json]
 
@@ -165,7 +204,8 @@ Providers:
   claude     Claude Code CLI (print / stream; fork, steer, interrupt, native ephemeral)
   agy        Antigravity CLI (print / stream; interrupt, emulated ephemeral; no fork/steer)
 
-Cross-provider maintenance:
+Diagnostics & cross-provider maintenance:
+  doctor           Read-only check of Python, git, provider CLIs, configs, and state roots
   runs --all       List runs across all providers (prints each provider's resolved root)
   worktrees --all  Audit tracked worktrees across all providers
   prune --all      Prune stale run logs across all providers (use --dry-run first)
@@ -189,10 +229,21 @@ def main(
         _print_top_help()
         return int(ExitCode.OK)
 
-    _maybe_warn_sibling_skills(logical_entry)
-
     head = raw_argv[0]
     rest = raw_argv[1:]
+
+    if head != "doctor":
+        _maybe_warn_sibling_skills(logical_entry)
+
+    if head == "doctor":
+        try:
+            return _run_doctor_cmd(rest, logical_entry=logical_entry, eff_entry=eff_entry)
+        except SystemExit as exc:
+            code = exc.code
+            return code if isinstance(code, int) else int(ExitCode.USAGE_OR_GUARD)
+        except Exception as exc:
+            print(f"cli_pair.py error: {exc}", file=sys.stderr)
+            return int(ExitCode.USAGE_OR_GUARD)
 
     if head == "providers":
         try:
@@ -223,7 +274,7 @@ def main(
 
     print(
         f"cli_pair.py error: unknown provider or command {head!r}. "
-        f"Expected one of: {', '.join(PROVIDER_ADAPTERS)}, runs, worktrees, prune, providers.",
+        f"Expected one of: {', '.join(PROVIDER_ADAPTERS)}, doctor, runs, worktrees, prune, providers.",
         file=sys.stderr,
     )
     return int(ExitCode.USAGE_OR_GUARD)

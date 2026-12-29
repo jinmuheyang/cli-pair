@@ -14,6 +14,7 @@ Use only when the user asks to check progress, redirect an active turn, or stop 
 
 State defaults to `~/.cli-pair/{runs,worktrees}/claude`; see `{{DISPATCH_CMD}} <subcommand> --help` for path/env overrides (legacy `~/.claude-pair` directories are never touched automatically).
 
+- **Diagnose environment & config (read-only)**: `{{DISPATCH_CMD}} doctor [--network] [--json]`
 - **List sessions, usage & cost**: `{{DISPATCH_CMD}} runs`
 - **Audit lingering worktrees**: `{{DISPATCH_CMD}} worktrees --existing-only` (remove via `worktree.md` Guardrail 4)
 - **Clean old finished archives**: `{{DISPATCH_CMD}} prune --dry-run` (active runs and runs with active managed worktrees are untouched)

@@ -26,6 +26,7 @@ from pair_core.common import (
     truncate_utf8_bytes,
 )
 from pair_core.contract import ExitCode, ProviderCapabilities
+from pair_core.doctor import ProviderDoctorConfig, run_doctor
 from pair_core.git_ops import (
     create_managed_worktree,
     inspect_tracked_worktrees,
@@ -58,6 +59,7 @@ from .config import (
     READ_ONLY_DISALLOWED_TOOLS,
     build_effective_settings,
     find_claude_bin,
+    inspect_config,
     load_claude_settings,
     preflight_network_check,
     resolve_preflight_targets,
@@ -113,6 +115,23 @@ def get_ops_config() -> ProviderOpsConfig:
         extract_session_id=extract_session_id,
         format_event_line=format_event_line,
         normalize_usage_totals=normalize_usage_totals,
+    )
+
+
+def get_doctor_config() -> ProviderDoctorConfig:
+    """Return shared `pair_core.doctor` configuration for Claude Code."""
+    return ProviderDoctorConfig(
+        provider=PROVIDER,
+        display_name=CAPABILITIES.display_name,
+        cli_name="claude",
+        bin_flag="--claude-bin",
+        find_bin=find_claude_bin,
+        preflight_network=preflight_network_check,
+        inspect_config=inspect_config,
+        install_hint=(
+            "Install Claude Code CLI (https://docs.anthropic.com/en/docs/claude-code), "
+            "or pass --claude-bin / set CLAUDE_BIN."
+        ),
     )
 
 
@@ -485,6 +504,18 @@ def build_parser(prog: str | None = None) -> argparse.ArgumentParser:
     )
     p_prune.add_argument("--dry-run", action="store_true", help="Preview runs to prune without deleting.")
 
+    p_doctor = subparsers.add_parser(
+        "doctor",
+        help="Read-only check of Claude Code CLI binary, config, state roots, and optional network reachability.",
+    )
+    p_doctor.add_argument(
+        "--claude-bin",
+        default=None,
+        help="Explicit path to claude CLI binary (defaults to CLAUDE_BIN / PATH / standard locations).",
+    )
+    p_doctor.add_argument("--network", action="store_true", help="Also run read-only HTTPS preflight check.")
+    p_doctor.add_argument("--json", action="store_true", help="Output diagnostics as JSON.")
+
     return parser
 
 
@@ -526,6 +557,13 @@ def main(
             return run_worktrees(args, ops_cfg)
         if args.action == "prune":
             return run_prune(args, ops_cfg)
+        if args.action == "doctor":
+            return run_doctor(
+                args,
+                {PROVIDER: get_doctor_config()},
+                entrypoint=entrypoint,
+                multi_provider=False,
+            )
         return run_execution(args, entrypoint=entrypoint, prefix_args=prefix_args)
     except Exception as exc:
         print(f"{prog_name} error: {exc}", file=sys.stderr)
@@ -563,8 +601,10 @@ __all__ = [
     "find_claude_bin",
     "find_latest_run_dir",
     "format_event_line",
+    "get_doctor_config",
     "get_ops_config",
     "ground_review_findings",
+    "inspect_config",
     "inspect_tracked_worktrees",
     "load_claude_settings",
     "load_prompt",

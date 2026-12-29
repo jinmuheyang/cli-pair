@@ -14,6 +14,7 @@ Use only when the user asks to check progress or stop an active run early:
 
 State defaults to `~/.cli-pair/{runs,worktrees}/agy`; see `agy_run.py <subcommand> --help` for path/env overrides.
 
+- **Diagnose environment & config (read-only)**: `agy_run.py doctor [--network] [--json]`
 - **List conversations & usage**: `agy_run.py runs`
 - **Audit lingering worktrees**: `agy_run.py worktrees --existing-only` (remove via `worktree.md` Guardrail 4)
 - **Clean old finished archives**: `agy_run.py prune --dry-run` (active runs and runs with active managed worktrees are untouched)

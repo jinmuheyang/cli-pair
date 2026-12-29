@@ -1,0 +1,38 @@
+[build-system]
+requires = ["hatchling>=1.18"]
+build-backend = "hatchling.build"
+
+[project]
+name = "cli-pair"
+version = "1.1.0"
+description = "Delegate to local Codex, Claude Code, or Antigravity CLI (agy): heavy coding, test-guarded fix loops, read-only code/diff reviews, blind peer collaboration, and parallel worktrees."
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.9"
+dependencies = []
+keywords = ["cli-pair", "codex", "claude", "agy", "antigravity", "skill", "worktree", "code-review"]
+
+[project.urls]
+Homepage = "https://github.com/jinmuheyang/cli-pair"
+Repository = "https://github.com/jinmuheyang/cli-pair"
+
+[project.scripts]
+cli-pair = "cli_pair_pkg.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["cli_pair_pkg"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"dist/cli-pair" = "cli_pair_pkg/bundle/cli-pair"
+"install.py" = "cli_pair_pkg/installer.py"
+
+[tool.hatch.build.targets.sdist]
+include = [
+  "/cli_pair_pkg",
+  "/dist/cli-pair",
+  "/install.py",
+  "/LICENSE",
+  "/NOTICE",
+  "/README.md",
+  "/pyproject.toml",
+]

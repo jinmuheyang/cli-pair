@@ -33,6 +33,21 @@ def _clean_subproc_env() -> dict[str, str]:
         "CLAUDECODE",
         "CODEX_THREAD_ID",
         "CODEX_SHELL",
+        "CODEX_HOME",
+        "CLAUDE_CONFIG_DIR",
+        "AGY_SETTINGS_PATH",
+        "CLI_PAIR_HOME",
+        "CLI_PAIR_RUNS_ROOT",
+        "CLI_PAIR_WORKTREES_ROOT",
+        "CODEX_PAIR_RUNS_ROOT",
+        "CODEX_PAIR_WORKTREES_ROOT",
+        "CLAUDE_PAIR_RUNS_ROOT",
+        "CLAUDE_PAIR_WORKTREES_ROOT",
+        "AGY_PAIR_RUNS_ROOT",
+        "AGY_PAIR_WORKTREES_ROOT",
+        "CODEX_BIN",
+        "CLAUDE_BIN",
+        "AGY_BIN",
     ):
         env.pop(key, None)
     return env
@@ -85,13 +100,20 @@ class DistParityTests(unittest.TestCase):
                 isolated = tmp_path / skill_name
                 shutil.copytree(bundle_src, isolated)
                 fake_bin = tmp_path / f"fake_{prov_name}.py"
-                fake_bin.write_text(f"#!{sys.executable}\nraise SystemExit(0)\n", encoding="utf-8")
+                fake_bin.write_text(
+                    f"#!{sys.executable}\nimport sys\nif '--version' in sys.argv: print('{prov_name} 1.0.0-test')\nraise SystemExit(0)\n",
+                    encoding="utf-8",
+                )
                 os.chmod(fake_bin, 0o755)
                 work_dir = tmp_path / "work"
                 work_dir.mkdir()
+                fake_home = tmp_path / "home"
+                fake_home.mkdir()
 
                 script = isolated / "scripts" / entrypoint
                 env = _clean_subproc_env()
+                env["HOME"] = str(fake_home)
+                env["USERPROFILE"] = str(fake_home)
 
                 res_help = subprocess.run(
                     [sys.executable, str(script), "--help"],
@@ -105,6 +127,25 @@ class DistParityTests(unittest.TestCase):
                 self.assertEqual(res_help.returncode, 0, f"{skill_name} --help failed: {res_help.stderr}")
 
                 bin_flag = f"--{prov_name}-bin"
+                res_doc = subprocess.run(
+                    [sys.executable, str(script), "doctor", bin_flag, str(fake_bin), "--json"],
+                    cwd=str(work_dir),
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=15,
+                    check=False,
+                )
+                self.assertEqual(
+                    res_doc.returncode,
+                    0,
+                    f"{skill_name} isolated doctor failed: stdout={res_doc.stdout} stderr={res_doc.stderr}",
+                )
+                doc_payload = json.loads(res_doc.stdout)
+                self.assertTrue(doc_payload["ok"])
+                self.assertIn(prov_name, doc_payload["providers"])
+                self.assertEqual(doc_payload["providers"][prov_name]["version"], f"{prov_name} 1.0.0-test")
+
                 res_dry = subprocess.run(
                     [
                         sys.executable,
@@ -136,11 +177,7 @@ class DistParityTests(unittest.TestCase):
         if not bundle_src.is_dir():
             return
 
-        plugin_json = bundle_src / ".claude-plugin" / "plugin.json"
-        self.assertTrue(plugin_json.is_file())
-        parsed = json.loads(plugin_json.read_text(encoding="utf-8"))
-        self.assertEqual(parsed["name"], "cli-pair")
-        self.assertEqual(parsed["license"], "Apache-2.0")
+        self.assertFalse((bundle_src / ".claude-plugin").exists())
 
         with tempfile.TemporaryDirectory(prefix="isolated-cli-pair-") as tmp:
             tmp_path = Path(tmp).resolve()
@@ -148,7 +185,21 @@ class DistParityTests(unittest.TestCase):
             shutil.copytree(bundle_src, isolated)
             work_dir = tmp_path / "work"
             work_dir.mkdir()
+            fake_home = tmp_path / "home"
+            fake_home.mkdir()
+            fake_bin_dir = tmp_path / "bin"
+            fake_bin_dir.mkdir()
+            fake_codex = fake_bin_dir / "codex"
+            fake_codex.write_text(
+                f"#!{sys.executable}\nimport sys\nif '--version' in sys.argv: print('codex 9.9.9-test')\nraise SystemExit(0)\n",
+                encoding="utf-8",
+            )
+            os.chmod(fake_codex, 0o755)
+
             env = _clean_subproc_env()
+            env["HOME"] = str(fake_home)
+            env["USERPROFILE"] = str(fake_home)
+            env["CODEX_BIN"] = str(fake_codex)
 
             res_help = subprocess.run(
                 [sys.executable, str(isolated / "scripts" / "cli_pair.py"), "--help"],
@@ -160,6 +211,26 @@ class DistParityTests(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(res_help.returncode, 0, res_help.stderr)
+
+            res_doc = subprocess.run(
+                [sys.executable, str(isolated / "scripts" / "cli_pair.py"), "doctor", "--json"],
+                cwd=str(work_dir),
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=False,
+            )
+            self.assertEqual(
+                res_doc.returncode,
+                0,
+                f"unified isolated doctor failed: stdout={res_doc.stdout} stderr={res_doc.stderr}",
+            )
+            doc_payload = json.loads(res_doc.stdout)
+            self.assertTrue(doc_payload["ok"])
+            self.assertEqual(set(doc_payload["providers"].keys()), {"codex", "claude", "agy"})
+            self.assertEqual(doc_payload["providers"]["codex"]["status"], "ready")
+            self.assertEqual(doc_payload["providers"]["codex"]["version"], "codex 9.9.9-test")
 
             for prov in ("codex", "claude", "agy"):
                 shim = isolated / "scripts" / f"{prov}_run.py"
@@ -227,6 +298,11 @@ class DistParityTests(unittest.TestCase):
         root_notice = (REPO_ROOT / "NOTICE").read_text(encoding="utf-8")
         for bundle_name in ("cli-pair", "codex-pair", "claude-pair", "agy-pair"):
             bundle_dir = dist_root / bundle_name
+            install_doc = bundle_dir / "INSTALL_FOR_AGENTS.md"
+            self.assertTrue(install_doc.is_file(), f"Missing INSTALL_FOR_AGENTS.md in dist/{bundle_name}")
+            install_text = install_doc.read_text(encoding="utf-8")
+            self.assertEqual(_UNRESOLVED_RE.findall(install_text), [], f"Unresolved tokens in {install_doc}")
+            self.assertNotIn("{{", install_text, f"Unresolved braces in {install_doc}")
             self.assertEqual(
                 (bundle_dir / "LICENSE").read_text(encoding="utf-8"),
                 root_license,

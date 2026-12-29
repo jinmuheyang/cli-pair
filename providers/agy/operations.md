@@ -14,6 +14,7 @@ Use only when the user asks to check progress or stop an active run early:
 
 State defaults to `~/.cli-pair/{runs,worktrees}/agy`; see `{{DISPATCH_CMD}} <subcommand> --help` for path/env overrides.
 
+- **Diagnose environment & config (read-only)**: `{{DISPATCH_CMD}} doctor [--network] [--json]`
 - **List conversations & usage**: `{{DISPATCH_CMD}} runs`
 - **Audit lingering worktrees**: `{{DISPATCH_CMD}} worktrees --existing-only` (remove via `worktree.md` Guardrail 4)
 - **Clean old finished archives**: `{{DISPATCH_CMD}} prune --dry-run` (active runs and runs with active managed worktrees are untouched)

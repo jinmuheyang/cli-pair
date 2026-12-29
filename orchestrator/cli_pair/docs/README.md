@@ -44,24 +44,52 @@ You don't need to run scripts manually — just ask your host agent in natural l
 
 ## Installation
 
-Copy or symlink this `cli-pair/` directory into your host agent's skills folder:
+### 1. Ask your agent (fastest)
+
+Paste this into Antigravity, Claude Code, or Codex CLI:
+
+> Read `https://raw.githubusercontent.com/jinmuheyang/cli-pair/main/INSTALL_FOR_AGENTS.md` (or local [`INSTALL_FOR_AGENTS.md`](./INSTALL_FOR_AGENTS.md)) and follow its steps to install and verify `cli-pair` for my local agent host(s).
+
+### 2. One-click CLI install + `doctor`
+
+```bash
+# Preferred (zero clone via uvx)
+uvx --from git+https://github.com/jinmuheyang/cli-pair.git cli-pair install
+
+# macOS / Linux (downloads and SHA-256 verifies release bundle)
+curl -fsSL https://raw.githubusercontent.com/jinmuheyang/cli-pair/main/install.sh | bash
+```
+
+```powershell
+# Windows (PowerShell)
+irm https://raw.githubusercontent.com/jinmuheyang/cli-pair/main/install.ps1 -OutFile $env:TEMP\cli-pair-install.ps1
+& $env:TEMP\cli-pair-install.ps1
+```
+
+<details>
+<summary>3. Manual install (copy or symlink this bundle)</summary>
+
+Copy or symlink this `cli-pair/` directory into each host agent's skills folder:
 
 ```bash
 # Antigravity
 ln -s /path/to/cli-pair ~/.gemini/config/skills/cli-pair
 
-# Claude Code (also includes .claude-plugin/plugin.json for plugin loading)
+# Claude Code
 ln -s /path/to/cli-pair ~/.claude/skills/cli-pair
 
 # Codex CLI
 ln -s /path/to/cli-pair ~/.codex/skills/cli-pair
 ```
 
+</details>
+
 > **Upgrading from standalone `codex-pair`, `claude-pair`, or `agy-pair`?** Remove or disable the standalone sibling directories in the same `skills/` folder so your agent only routes through `cli-pair`.
 
-Verify the installation without running any live tasks:
+Verify the installation read-only without running any live tasks:
 
 ```bash
+python3 scripts/cli_pair.py doctor
 python3 scripts/cli_pair.py providers
 python3 scripts/cli_pair.py codex start --cwd /tmp --dry-run
 ```
@@ -75,6 +103,9 @@ python3 scripts/cli_pair.py codex start --cwd /tmp --dry-run
 ## Manual CLI Quick Reference
 
 ```bash
+# Run read-only environment & config diagnostics (add --provider <name>, --network, or --json)
+python3 scripts/cli_pair.py doctor
+
 # Run or resume a task directly
 python3 scripts/cli_pair.py codex start --cwd /abs/project --mode read-only --receipt review --prompt-file /abs/prompt.md
 python3 scripts/cli_pair.py claude start --cwd /abs/project --worktree --receipt task --prompt-file /abs/prompt.md
@@ -92,11 +123,11 @@ For backward compatibility with single-provider scripts, `scripts/codex_run.py`,
 ## Bundle Structure
 
 - [SKILL.md](./SKILL.md) — Unified multi-CLI skill definition and workflow
+- [INSTALL_FOR_AGENTS.md](./INSTALL_FOR_AGENTS.md) — Step-by-step agent-driven installation and verification guide
 - [GUIDE.md](./GUIDE.md) — Setup details, state root precedence, recursion guard, and exit codes
 - [references/](./references/) — Protocol guides (`review.md`, `peer.md`, `worktree.md`) and per-provider operations (`providers/{codex,claude,agy}.md`)
 - [schemas/](./schemas/) — JSON Schemas for `review` and `task` receipts
-- [scripts/cli_pair.py](./scripts/cli_pair.py) — Unified CLI runner (plus compatibility wrappers `codex_run.py`, `claude_run.py`, `agy_run.py`)
-- [.claude-plugin/plugin.json](./.claude-plugin/plugin.json) — Claude Code plugin manifest
+- [scripts/cli_pair.py](./scripts/cli_pair.py) — Unified CLI runner (`doctor`, `providers`, `<codex|claude|agy>`, `<runs|worktrees|prune> --all`, plus compatibility wrappers `codex_run.py`, `claude_run.py`, `agy_run.py`)
 
 ## License
 

@@ -14,6 +14,7 @@ Use only when the user asks to check progress, redirect an active turn, or stop 
 
 State defaults to `~/.cli-pair/{runs,worktrees}/claude`; see `cli_pair.py claude <subcommand> --help` for path/env overrides (legacy `~/.claude-pair` directories are never touched automatically).
 
+- **Diagnose environment & config (read-only)**: `cli_pair.py claude doctor [--network] [--json]`
 - **List sessions, usage & cost**: `cli_pair.py claude runs`
 - **Audit lingering worktrees**: `cli_pair.py claude worktrees --existing-only` (remove via `worktree.md` Guardrail 4)
 - **Clean old finished archives**: `cli_pair.py claude prune --dry-run` (active runs and runs with active managed worktrees are untouched)

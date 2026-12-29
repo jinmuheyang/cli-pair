@@ -169,11 +169,17 @@ def build_standalone_bundle(
     protocols_dir = repo_root / "core" / "protocols"
     schemas_dir = repo_root / "core" / "schemas"
 
-    # 1. Rendered SKILL.md & protocol references
+    # 1. Rendered SKILL.md, INSTALL_FOR_AGENTS.md & protocol references
     _write_text(
         bundle_dir / "SKILL.md",
         render_template((protocols_dir / "SKILL.standalone.tmpl.md").read_text(encoding="utf-8"), manifest),
     )
+    install_tmpl = protocols_dir / "INSTALL_FOR_AGENTS.standalone.tmpl.md"
+    if install_tmpl.is_file():
+        _write_text(
+            bundle_dir / "INSTALL_FOR_AGENTS.md",
+            render_template(install_tmpl.read_text(encoding="utf-8"), manifest),
+        )
     for ref_name in ("review", "peer", "worktree"):
         tmpl = (protocols_dir / f"{ref_name}.tmpl.md").read_text(encoding="utf-8")
         _write_text(bundle_dir / "references" / f"{ref_name}.md", render_template(tmpl, manifest))
@@ -240,13 +246,16 @@ def build_cli_pair_bundle(
     protocols_dir = repo_root / "core" / "protocols"
     schemas_dir = repo_root / "core" / "schemas"
 
-    # 1. Unified SKILL.md + docs + legal files
+    # 1. Unified SKILL.md + docs + INSTALL_FOR_AGENTS.md + legal files
     _copy_file(skill_src, bundle_dir / "SKILL.md")
     docs_dir = orch_dir / "docs"
     for doc_name in ("README.md", "GUIDE.md"):
         doc_path = docs_dir / doc_name
         if doc_path.is_file():
             _copy_file(doc_path, bundle_dir / doc_name)
+    root_install_agents = repo_root / "INSTALL_FOR_AGENTS.md"
+    if root_install_agents.is_file():
+        _copy_file(root_install_agents, bundle_dir / "INSTALL_FOR_AGENTS.md")
     for legal_name in ("LICENSE", "NOTICE"):
         legal_path = repo_root / legal_name
         if legal_path.is_file():
@@ -303,23 +312,6 @@ def build_cli_pair_bundle(
         )
 
     _copy_file(cli_src, scripts_dir / "cli_pair.py", executable=True)
-
-    # 6. Claude Code plugin manifest (.claude-plugin/plugin.json)
-    plugin_manifest = {
-        "name": "cli-pair",
-        "version": "1.0.1",
-        "description": (
-            "Delegate to local Codex, Claude Code, or Antigravity CLI (agy): heavy coding, "
-            "test-guarded fix loops, read-only code/diff reviews (standard or adversarial), "
-            "blind peer collaboration, and parallel worktrees."
-        ),
-        "license": "Apache-2.0",
-        "keywords": ["cli-pair", "codex", "claude", "agy", "review", "worktree"],
-    }
-    _write_text(
-        bundle_dir / ".claude-plugin" / "plugin.json",
-        json.dumps(plugin_manifest, ensure_ascii=False, indent=2) + "\n",
-    )
     return bundle_dir
 
 

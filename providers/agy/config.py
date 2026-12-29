@@ -8,6 +8,7 @@ import os
 import shutil
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -414,15 +415,110 @@ def summarize_effective_settings(effective: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _sanitize_preflight_target(raw_url: str) -> tuple[str | None, str | None]:
+    """Validate an HTTPS preflight URL and return `(sanitized_host, error_message)` without credentials/query."""
+    try:
+        parsed = urllib.parse.urlparse(raw_url)
+    except ValueError:
+        return None, "AGY_PREFLIGHT_URL is not a valid https:// URL."
+    if parsed.scheme.lower() != "https" or not parsed.hostname:
+        return None, "AGY_PREFLIGHT_URL must be an https:// URL with a valid hostname."
+    try:
+        port = parsed.port
+    except ValueError:
+        return None, "AGY_PREFLIGHT_URL contains an invalid port."
+    host = parsed.hostname
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    sanitized = f"{host}:{port}" if port is not None else host
+    return sanitized, None
+
+
+def _sanitize_network_error(exc: Exception) -> str:
+    """Return a generic error class/OS reason without echoing any URL path, query, fragment, or credentials."""
+    inner: Any = exc.reason if isinstance(exc, urllib.error.URLError) and getattr(exc, "reason", None) is not None else exc
+    if isinstance(inner, OSError):
+        cls_name = type(inner).__name__
+        if inner.strerror:
+            return f"{cls_name}: {inner.strerror}"
+        return cls_name
+    if isinstance(inner, BaseException):
+        return type(inner).__name__
+    return type(exc).__name__
+
+
 def preflight_network_check(timeout: float = 5.0) -> tuple[bool, str]:
-    """Verify basic HTTPS reachability before launching `agy`."""
+    """Verify basic HTTPS reachability before launching `agy` (never exposes URL credentials/query/path)."""
     target = os.environ.get("AGY_PREFLIGHT_URL", "").strip() or _DEFAULT_PREFLIGHT_URL
+    sanitized_host, url_err = _sanitize_preflight_target(target)
+    if url_err or not sanitized_host:
+        return False, url_err or "Invalid AGY_PREFLIGHT_URL."
     req = urllib.request.Request(target, method="HEAD")
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return True, f"HTTPS reachable ({resp.status}) at {target}"
+            return True, f"HTTPS reachable ({resp.status}) at {sanitized_host}"
     except urllib.error.HTTPError as exc:
         # Any HTTP status code confirms TLS + network connectivity
-        return True, f"HTTPS reachable (HTTP {exc.code}) at {target}"
+        return True, f"HTTPS reachable (HTTP {exc.code}) at {sanitized_host}"
     except Exception as exc:
-        return False, f"Cannot reach {target}: {exc}"
+        safe_detail = _sanitize_network_error(exc)
+        return False, f"Cannot reach {sanitized_host}: {safe_detail}"
+
+
+def inspect_config() -> dict[str, Any]:
+    """Read-only inspection of `~/.gemini/antigravity-cli/settings.json` (or `AGY_SETTINGS_PATH`)."""
+    config_path = _user_settings_path()
+    config_exists = config_path.is_file()
+
+    warnings: list[str] = []
+    errors: list[str] = []
+    notes: list[str] = []
+    base_user: dict[str, Any] = {}
+
+    if config_exists:
+        try:
+            parsed = json.loads(config_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            errors.append(f"Invalid JSON in {config_path}: {exc}")
+        else:
+            if not isinstance(parsed, dict):
+                errors.append(f"Expected a JSON object in {config_path}.")
+            else:
+                base_user = parsed
+
+    if base_user:
+        try:
+            _check_persistent_user_settings_conflicts(base_user, "read-only")
+        except ValueError as exc:
+            warnings.append(
+                f"read-only runs will fail closed: {exc} Update {config_path} to tighten this setting."
+            )
+            # Also surface broad allow conflicts if toolPermission triggered first.
+            if base_user.get("toolPermission") == "always-proceed":
+                without_tp = {k: v for k, v in base_user.items() if k != "toolPermission"}
+                try:
+                    _check_persistent_user_settings_conflicts(without_tp, "read-only")
+                except ValueError as exc2:
+                    warnings.append(
+                        f"read-only runs will fail closed: {exc2} Update {config_path} to tighten this setting."
+                    )
+
+        if base_user.get("enableTerminalSandbox") is False:
+            notes.append(
+                "User settings set enableTerminalSandbox=false; wrapper will re-enable OS terminal sandbox "
+                "per run unless --no-sandbox is explicitly passed."
+            )
+
+    if sys.platform == "win32":
+        warnings.append(
+            "OS terminal sandbox may be unavailable on Windows "
+            "(sandbox_degraded=true; workspace-write commands can be auto-denied unless --no-sandbox is approved)."
+        )
+
+    return {
+        "config_path": str(config_path),
+        "config_exists": config_exists,
+        "warnings": warnings,
+        "errors": errors,
+        "notes": notes,
+    }

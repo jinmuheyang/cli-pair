@@ -1,9 +1,14 @@
 # CLI Pair (`cli-pair`) User Guide
 
 ## Installing on Multi-CLI Hosts
-Copy or symlink `cli-pair/` into your host's skills directory (or install as a Claude Code plugin via `.claude-plugin/plugin.json`).
+Install into your host's skills directory via `uvx --from git+https://github.com/jinmuheyang/cli-pair.git cli-pair install`, `install.sh` / `install.ps1` / `install.py`, an agent following [`INSTALL_FOR_AGENTS.md`](./INSTALL_FOR_AGENTS.md), or a manual copy/symlink into `~/.gemini/config/skills/cli-pair`, `~/.claude/skills/cli-pair`, or `~/.codex/skills/cli-pair`.
 
-> **Upgrading from standalone `codex-pair` / `claude-pair` / `agy-pair`**: Remove or disable the standalone sibling directories in the same `skills/` folder to prevent duplicate skill triggers (`cli_pair.py` emits a non-blocking warning if sibling skills remain).
+Verify your setup read-only at any time with:
+```bash
+python3 scripts/cli_pair.py doctor [--provider codex|claude|agy] [--network] [--json]
+```
+
+> **Upgrading from standalone `codex-pair` / `claude-pair` / `agy-pair`**: Remove or disable the standalone sibling directories in the same `skills/` folder to prevent duplicate skill triggers (`cli_pair.py` and `doctor` emit a non-blocking warning if sibling skills remain).
 
 ## State Root Precedence
 For each provider (`codex`, `claude`, `agy`), runs and worktrees roots resolve in this exact order:

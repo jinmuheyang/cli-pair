@@ -30,5 +30,6 @@
   "long_run_bullet": "live `status` and graceful `SIGINT` `interrupt` work by default; pass `--idle-timeout <sec>` on hang-prone runs.",
   "steer_wait_hint": "",
   "step4_failure_trigger": "non-zero exit, `permission_denials`, `sandbox_degraded`, or sandbox-blocked render/visual QA",
-  "cost_note": ""
+  "cost_note": "",
+  "recommended_hosts": "Claude Code (`~/.claude/skills/agy-pair`), Codex CLI (`~/.codex/skills/agy-pair`)"
 }

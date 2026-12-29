@@ -18,6 +18,7 @@ from pair_core.common import (
     resolve_provider_worktrees_root,
 )
 from pair_core.contract import ExitCode, ProviderCapabilities
+from pair_core.doctor import ProviderDoctorConfig, run_doctor
 from pair_core.ops import (
     ProviderOpsConfig,
     run_interrupt,
@@ -35,6 +36,7 @@ from .config import (
     SUPPORTED_BACKENDS,
     build_effective_settings,
     find_agy_bin,
+    inspect_config,
     preflight_network_check,
 )
 from .events import (
@@ -78,6 +80,23 @@ def get_ops_config() -> ProviderOpsConfig:
         extract_session_id=extract_conversation_id,
         format_event_line=format_event_line,
         normalize_usage_totals=normalize_usage_totals,
+    )
+
+
+def get_doctor_config() -> ProviderDoctorConfig:
+    """Return shared `pair_core.doctor` configuration for Antigravity CLI (`agy`)."""
+    return ProviderDoctorConfig(
+        provider=PROVIDER,
+        display_name=CAPABILITIES.display_name,
+        cli_name="agy",
+        bin_flag="--agy-bin",
+        find_bin=find_agy_bin,
+        preflight_network=preflight_network_check,
+        inspect_config=inspect_config,
+        install_hint=(
+            "Install Antigravity CLI (`agy`) and sign in (`agy login --status`), "
+            "or pass --agy-bin / set AGY_BIN."
+        ),
     )
 
 
@@ -189,6 +208,18 @@ def build_parser(prog: str | None = None) -> argparse.ArgumentParser:
     p_prune.add_argument("--keep", type=int, default=20, help="Always keep the newest N runs.")
     p_prune.add_argument("--dry-run", action="store_true", help="Preview deletions without removing files.")
 
+    p_doctor = subparsers.add_parser(
+        "doctor",
+        help="Read-only check of Antigravity CLI (`agy`) binary, config, state roots, and optional network reachability.",
+    )
+    p_doctor.add_argument(
+        "--agy-bin",
+        default=None,
+        help="Explicit path to `agy` CLI binary (defaults to AGY_BIN / PATH / standard locations).",
+    )
+    p_doctor.add_argument("--network", action="store_true", help="Also run read-only HTTPS preflight check.")
+    p_doctor.add_argument("--json", action="store_true", help="Output diagnostics as JSON.")
+
     return parser
 
 
@@ -234,6 +265,13 @@ def main(
             return run_worktrees(args, ops_cfg)
         if args.action == "prune":
             return run_prune(args, ops_cfg)
+        if args.action == "doctor":
+            return run_doctor(
+                args,
+                {PROVIDER: get_doctor_config()},
+                entrypoint=eff_entry,
+                multi_provider=False,
+            )
         raise ValueError(f"Unknown action: {args.action}")
     except Exception as exc:
         print(f"agy_run.py error: {exc}", file=sys.stderr)
@@ -248,8 +286,10 @@ __all__ = [
     "build_parser",
     "check_recursion_guard",
     "find_agy_bin",
+    "get_doctor_config",
     "get_ops_config",
     "ground_review_findings",
+    "inspect_config",
     "main",
     "preflight_network_check",
     "resolve_provider_runs_root",

@@ -563,3 +563,46 @@ def preflight_network_check(
         except (urllib.error.URLError, OSError) as exc:
             errors.append(f"{host}: {exc}")
     return False, "; ".join(errors)
+
+
+def inspect_config() -> dict[str, Any]:
+    """Read-only inspection of `$CLAUDE_CONFIG_DIR/settings.json`, endpoint mode, and platform sandbox support."""
+    config_path = _user_settings_path()
+    config_exists = config_path.is_file()
+
+    warnings: list[str] = []
+    errors: list[str] = []
+    notes: list[str] = []
+
+    if config_exists:
+        try:
+            parsed = json.loads(config_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            errors.append(f"Invalid JSON in {config_path}: {exc}")
+        else:
+            if not isinstance(parsed, dict):
+                errors.append(f"Expected a JSON object in {config_path}.")
+
+    try:
+        targets, skip_reason = resolve_preflight_targets()
+        if skip_reason:
+            notes.append(skip_reason)
+        elif targets:
+            host = urllib.parse.urlparse(targets[0]).hostname
+            if host:
+                notes.append(f"API endpoint host: {host}")
+    except Exception as exc:
+        warnings.append(f"Could not resolve Claude endpoint configuration: {exc}")
+
+    if sys.platform == "win32":
+        warnings.append(
+            "OS sandbox is unavailable on Windows (sandbox_degraded=true in workspace-write/read-only modes)."
+        )
+
+    return {
+        "config_path": str(config_path),
+        "config_exists": config_exists,
+        "warnings": warnings,
+        "errors": errors,
+        "notes": notes,
+    }

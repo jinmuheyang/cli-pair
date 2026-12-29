@@ -57,7 +57,41 @@ Once installed, just ask your host agent in plain language — you don't need to
 
 ## Installation
 
-Clone this repository, then symlink or copy `dist/cli-pair` into your host agent's skills directory:
+### 1. Ask your agent (fastest)
+
+Paste this into Antigravity, Claude Code, or Codex CLI:
+
+> Read `https://raw.githubusercontent.com/jinmuheyang/cli-pair/main/INSTALL_FOR_AGENTS.md` and follow its steps to install and verify `cli-pair` for my local agent host(s).
+
+(If you already cloned this repo, point your agent at [`INSTALL_FOR_AGENTS.md`](./INSTALL_FOR_AGENTS.md).)
+
+### 2. One-click CLI install + `doctor`
+
+Use `uvx` (zero clone, installs the skill and runs read-only `doctor` automatically):
+
+```bash
+uvx --from git+https://github.com/jinmuheyang/cli-pair.git cli-pair install
+```
+
+Or run the standalone installer script (Python 3.9+ stdlib-only, verifies GitHub Release SHA-256 checksums):
+
+```bash
+# macOS / Linux
+curl -fsSL https://raw.githubusercontent.com/jinmuheyang/cli-pair/main/install.sh | bash
+```
+
+```powershell
+# Windows (PowerShell)
+irm https://raw.githubusercontent.com/jinmuheyang/cli-pair/main/install.ps1 -OutFile $env:TEMP\cli-pair-install.ps1
+& $env:TEMP\cli-pair-install.ps1
+```
+
+Pass `--hosts antigravity,claude,codex` to choose exact targets, `--dry-run` to preview, or `--uninstall` to remove skill links/bundle (runtime logs and worktrees under `~/.cli-pair/{runs,worktrees}` are never touched).
+
+<details>
+<summary>3. Manual install (git clone + symlink)</summary>
+
+Clone this repository, then symlink or copy `dist/cli-pair` into each host agent's skills directory (or run `python3 install.py` from inside the clone):
 
 ```bash
 git clone https://github.com/jinmuheyang/cli-pair.git ~/cli-pair
@@ -68,20 +102,21 @@ ln -s ~/cli-pair/dist/cli-pair ~/.claude/skills/cli-pair          # Claude Code
 ln -s ~/cli-pair/dist/cli-pair ~/.codex/skills/cli-pair           # Codex CLI
 ```
 
-`dist/cli-pair/` also includes `.claude-plugin/plugin.json` if you prefer loading it as a Claude Code plugin.
+</details>
 
 > **Upgrading from standalone `codex-pair`, `claude-pair`, or `agy-pair`?** Remove or disable the standalone skill folders in the same `skills/` directory so your host agent only triggers `cli-pair`.
 
 ### Verify Installation
 
 ```bash
-# Check available providers and capability matrix
-python3 ~/cli-pair/dist/cli-pair/scripts/cli_pair.py providers
+# Read-only health check for Python, git, Codex/Claude/Antigravity CLIs, configs, and state roots
+python3 ~/.cli-pair/skill/cli-pair/scripts/cli_pair.py doctor
+# Optional: include read-only HTTPS reachability checks or JSON output
+python3 ~/.cli-pair/skill/cli-pair/scripts/cli_pair.py doctor --network --json
 
-# Dry-run any installed provider (no network call, no files created)
-python3 ~/cli-pair/dist/cli-pair/scripts/cli_pair.py codex start --cwd /tmp --dry-run
-python3 ~/cli-pair/dist/cli-pair/scripts/cli_pair.py claude start --cwd /tmp --dry-run
-python3 ~/cli-pair/dist/cli-pair/scripts/cli_pair.py agy start --cwd /tmp --dry-run
+# Check capability matrix or dry-run any installed provider (no network call, no files created)
+python3 ~/.cli-pair/skill/cli-pair/scripts/cli_pair.py providers
+python3 ~/.cli-pair/skill/cli-pair/scripts/cli_pair.py codex start --cwd /tmp --dry-run
 ```
 
 ## Safety & Defaults
@@ -96,13 +131,16 @@ python3 ~/cli-pair/dist/cli-pair/scripts/cli_pair.py agy start --cwd /tmp --dry-
 Your agent normally runs these for you, or you can inspect and clean up runs directly in a terminal:
 
 ```bash
+# Run read-only diagnostics across all installed CLIs (add --network to test HTTPS reachability)
+python3 ~/.cli-pair/skill/cli-pair/scripts/cli_pair.py doctor
+
 # Watch a running task live (0 tokens, Ctrl+C leaves the run alive)
-python3 ~/cli-pair/dist/cli-pair/scripts/cli_pair.py codex watch   # or claude / agy
+python3 ~/.cli-pair/skill/cli-pair/scripts/cli_pair.py codex watch   # or claude / agy
 
 # Inspect active runs, managed worktrees, and prune old logs across all CLIs
-python3 ~/cli-pair/dist/cli-pair/scripts/cli_pair.py runs --all
-python3 ~/cli-pair/dist/cli-pair/scripts/cli_pair.py worktrees --all --existing-only
-python3 ~/cli-pair/dist/cli-pair/scripts/cli_pair.py prune --all --days 14 --keep 20 --dry-run
+python3 ~/.cli-pair/skill/cli-pair/scripts/cli_pair.py runs --all
+python3 ~/.cli-pair/skill/cli-pair/scripts/cli_pair.py worktrees --all --existing-only
+python3 ~/.cli-pair/skill/cli-pair/scripts/cli_pair.py prune --all --days 14 --keep 20 --dry-run
 ```
 
 For full configuration, environment overrides, exit codes, and detailed usage guides:
@@ -113,7 +151,7 @@ For full configuration, environment overrides, exit codes, and detailed usage gu
 
 ## Development & Contributing
 
-This repository is the Single Source of Truth (SSOT) for all four generated skill bundles under `dist/`. Edit only `core/`, `providers/`, `orchestrator/cli_pair/`, `tools/`, and `tests/` — never edit files inside `dist/` by hand.
+This repository is the Single Source of Truth (SSOT) for all four generated skill bundles under `dist/`. Edit only `core/`, `providers/`, `orchestrator/cli_pair/`, `cli_pair_pkg/`, `install.py`, `tools/`, and `tests/` — never edit files inside `dist/` by hand.
 
 ```bash
 # 1. Rebuild all 4 self-contained bundles under dist/
@@ -126,7 +164,7 @@ python3 tools/build_dist.py --check
 python3 -m unittest discover -s tests -v
 
 # 4. Lint (optional)
-ruff check --select E,F,W,B --ignore E402,E501 core providers orchestrator tools tests
+ruff check --select E,F,W,B --ignore E402,E501 core providers orchestrator tools tests cli_pair_pkg install.py
 ```
 
 To preview mirroring a built bundle to a local standalone repository (dry-run by default; add `--apply` only when ready):
