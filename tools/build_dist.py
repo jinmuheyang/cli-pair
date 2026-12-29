@@ -191,6 +191,11 @@ def build_standalone_bundle(
         if doc_path.is_file():
             _copy_file(doc_path, bundle_dir / doc_name)
 
+    for legal_name in ("LICENSE", "NOTICE"):
+        legal_path = repo_root / legal_name
+        if legal_path.is_file():
+            _copy_file(legal_path, bundle_dir / legal_name)
+
     # 3. Canonical schemas
     for schema_file in sorted(schemas_dir.glob("*.json")):
         _copy_file(schema_file, bundle_dir / "schemas" / schema_file.name)
@@ -235,13 +240,17 @@ def build_cli_pair_bundle(
     protocols_dir = repo_root / "core" / "protocols"
     schemas_dir = repo_root / "core" / "schemas"
 
-    # 1. Unified SKILL.md + docs
+    # 1. Unified SKILL.md + docs + legal files
     _copy_file(skill_src, bundle_dir / "SKILL.md")
     docs_dir = orch_dir / "docs"
     for doc_name in ("README.md", "GUIDE.md"):
         doc_path = docs_dir / doc_name
         if doc_path.is_file():
             _copy_file(doc_path, bundle_dir / doc_name)
+    for legal_name in ("LICENSE", "NOTICE"):
+        legal_path = repo_root / legal_name
+        if legal_path.is_file():
+            _copy_file(legal_path, bundle_dir / legal_name)
 
     # 2. Shared protocol references rendered for multi-CLI dispatch
     unified_vars: dict[str, Any] = {
@@ -304,6 +313,7 @@ def build_cli_pair_bundle(
             "test-guarded fix loops, read-only code/diff reviews (standard or adversarial), "
             "blind peer collaboration, and parallel worktrees."
         ),
+        "license": "Apache-2.0",
         "keywords": ["cli-pair", "codex", "claude", "agy", "review", "worktree"],
     }
     _write_text(

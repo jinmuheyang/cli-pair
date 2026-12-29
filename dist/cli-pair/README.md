@@ -1,5 +1,7 @@
 # cli-pair
 
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](./LICENSE)
+
 One skill for pairing your AI coding agent with **OpenAI Codex CLI**, **Claude Code CLI**, and **Antigravity CLI (`agy`)** — Python 3.9+ stdlib-only, zero external dependencies.
 
 > Only need a single CLI? Standalone single-provider repositories are also available at [`codex-pair`](https://github.com/jinmuheyang/codex-pair), [`claude-pair`](https://github.com/jinmuheyang/claude-pair), and [`agy-pair`](https://github.com/jinmuheyang/agy-pair). Source and tests live in [`jinmuheyang/cli-pair`](https://github.com/jinmuheyang/cli-pair).
@@ -95,3 +97,7 @@ For backward compatibility with single-provider scripts, `scripts/codex_run.py`,
 - [schemas/](./schemas/) — JSON Schemas for `review` and `task` receipts
 - [scripts/cli_pair.py](./scripts/cli_pair.py) — Unified CLI runner (plus compatibility wrappers `codex_run.py`, `claude_run.py`, `agy_run.py`)
 - [.claude-plugin/plugin.json](./.claude-plugin/plugin.json) — Claude Code plugin manifest
+
+## License
+
+Licensed under the [Apache License, Version 2.0](./LICENSE). See [NOTICE](./NOTICE) for attribution details.

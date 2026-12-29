@@ -191,6 +191,8 @@ class CliPairOrchestratorTests(unittest.TestCase):
             dst = t / "dst_repo"
             (src / "scripts").mkdir(parents=True)
             (src / "SKILL.md").write_text("new skill\n", encoding="utf-8")
+            (src / "LICENSE").write_text("Apache License 2.0\n", encoding="utf-8")
+            (src / "NOTICE").write_text("cli-pair\n", encoding="utf-8")
             (src / "scripts" / "run.py").write_text("print('ok')\n", encoding="utf-8")
 
             (dst / ".git").mkdir(parents=True)
@@ -200,17 +202,19 @@ class CliPairOrchestratorTests(unittest.TestCase):
 
             # Dry run makes no changes
             d1 = sync_public_repos.sync_bundle(src, dst, apply=False)
-            self.assertEqual(d1["added"], ["SKILL.md", "scripts/run.py"])
+            self.assertEqual(d1["added"], ["LICENSE", "NOTICE", "SKILL.md", "scripts/run.py"])
             self.assertEqual(d1["removed"], ["STALE.md"])
             self.assertTrue((dst / "STALE.md").exists())
             self.assertFalse((dst / "SKILL.md").exists())
 
-            # Apply mirrors files and preserves .git and .gitignore
+            # Apply mirrors files (including LICENSE & NOTICE) and preserves .git and .gitignore
             sync_public_repos.sync_bundle(src, dst, apply=True)
             self.assertTrue((dst / ".git" / "HEAD").is_file())
             self.assertTrue((dst / ".gitignore").is_file())
             self.assertFalse((dst / "STALE.md").exists())
             self.assertEqual((dst / "SKILL.md").read_text(encoding="utf-8"), "new skill\n")
+            self.assertEqual((dst / "LICENSE").read_text(encoding="utf-8"), "Apache License 2.0\n")
+            self.assertEqual((dst / "NOTICE").read_text(encoding="utf-8"), "cli-pair\n")
 
             # Symlink target inside destination repo MUST be rejected cleanly
             outside = t / "outside.txt"

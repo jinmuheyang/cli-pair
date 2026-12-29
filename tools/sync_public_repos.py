@@ -17,7 +17,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DIST_ROOT = REPO_ROOT / "dist"
-PRESERVED_TOP_ENTRIES: frozenset[str] = frozenset({".git", ".gitignore", ".claude", "LICENSE"})
+PRESERVED_TOP_ENTRIES: frozenset[str] = frozenset({".git", ".gitignore", ".claude"})
 
 
 def _file_hashes(root: Path, *, ignore_top: frozenset[str] = frozenset()) -> dict[str, str]:

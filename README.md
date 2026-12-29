@@ -1,5 +1,7 @@
 # cli-pair
 
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](./LICENSE)
+
 Pair your AI coding agent with **OpenAI Codex CLI**, **Claude Code CLI**, and **Antigravity CLI (`agy`)** from a single, zero-dependency skill.
 
 Delegate multi-file implementations and test-guarded fix loops, get independent read-only adversarial code reviews, run blind second-opinion design discussions, or split parallel tasks into isolated Git worktrees — all asynchronously with zero polling and no third-party Python packages.
@@ -132,3 +134,7 @@ To preview mirroring a built bundle to a local standalone repository (dry-run by
 ```bash
 python3 tools/sync_public_repos.py --bundle codex-pair --dest /path/to/codex-pair
 ```
+
+## License
+
+Licensed under the [Apache License, Version 2.0](./LICENSE). See [NOTICE](./NOTICE) for attribution details.

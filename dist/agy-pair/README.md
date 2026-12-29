@@ -1,5 +1,7 @@
 # agy-pair
 
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](./LICENSE)
+
 Pair your AI coding agent (Claude Code, Codex CLI, or any shell-capable host) with local **Antigravity CLI (`agy`)** — zero external dependencies, zero polling.
 
 > **Using more than one CLI?** If you also pair with Codex CLI or Claude Code, check out the unified [`cli-pair`](https://github.com/jinmuheyang/cli-pair) skill to manage all three from a single installation.
@@ -92,3 +94,7 @@ See [GUIDE.md](./GUIDE.md) for CLI examples, `agy` boundaries, and exit codes.
 - `scripts/pair_core/` & `scripts/providers/agy/` — Self-contained Python stdlib runtime
 
 Built from the [`jinmuheyang/cli-pair`](https://github.com/jinmuheyang/cli-pair) monorepo (where the full test suite and build tooling live).
+
+## License
+
+Licensed under the [Apache License, Version 2.0](./LICENSE). See [NOTICE](./NOTICE) for attribution details.

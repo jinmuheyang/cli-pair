@@ -140,6 +140,7 @@ class DistParityTests(unittest.TestCase):
         self.assertTrue(plugin_json.is_file())
         parsed = json.loads(plugin_json.read_text(encoding="utf-8"))
         self.assertEqual(parsed["name"], "cli-pair")
+        self.assertEqual(parsed["license"], "Apache-2.0")
 
         with tempfile.TemporaryDirectory(prefix="isolated-cli-pair-") as tmp:
             tmp_path = Path(tmp).resolve()
@@ -221,6 +222,21 @@ class DistParityTests(unittest.TestCase):
             "`cli_pair.py <provider> start --worktree` (or `fork --worktree` on `codex`/`claude`)",
             unified_wt,
         )
+
+        root_license = (REPO_ROOT / "LICENSE").read_text(encoding="utf-8")
+        root_notice = (REPO_ROOT / "NOTICE").read_text(encoding="utf-8")
+        for bundle_name in ("cli-pair", "codex-pair", "claude-pair", "agy-pair"):
+            bundle_dir = dist_root / bundle_name
+            self.assertEqual(
+                (bundle_dir / "LICENSE").read_text(encoding="utf-8"),
+                root_license,
+                f"LICENSE mismatch in dist/{bundle_name}",
+            )
+            self.assertEqual(
+                (bundle_dir / "NOTICE").read_text(encoding="utf-8"),
+                root_notice,
+                f"NOTICE mismatch in dist/{bundle_name}",
+            )
 
 
 if __name__ == "__main__":
