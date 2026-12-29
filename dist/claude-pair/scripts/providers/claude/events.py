@@ -10,6 +10,7 @@ from typing import Any
 
 from pair_core import watch as core_watch
 from pair_core.common import _one_line
+from pair_core.log_format import format_log_line, redact_preview_text, redact_structured_data
 
 from .config import DEFAULT_BACKEND
 
@@ -216,30 +217,31 @@ def _format_tool_use_block(block: dict[str, Any], ts_label: str) -> tuple[str, s
     inp = block.get("input") if isinstance(block.get("input"), dict) else {}
 
     if name == "Bash":
-        cmd = str(inp.get("command") or "")
+        cmd = redact_preview_text(str(inp.get("command") or ""))
         return (
-            f"[{ts_label}] ⚙️  执行命令: {_one_line(cmd, 140)}",
-            f"执行命令: {_one_line(cmd, 60)}",
+            format_log_line(ts_label, "cmd", _one_line(cmd, 140)),
+            f"running: {_one_line(cmd, 60)}",
         )
     if name in ("Edit", "Write", "NotebookEdit", "MultiEdit"):
-        target = str(inp.get("file_path") or inp.get("notebook_path") or inp.get("path") or "")
+        target = redact_preview_text(str(inp.get("file_path") or inp.get("notebook_path") or inp.get("path") or ""))
         return (
-            f"[{ts_label}] 📝 {name}: {_one_line(target, 140)}",
+            format_log_line(ts_label, "edit", f"{name}: {_one_line(target, 140)}"),
             f"{name}: {_one_line(target, 60)}",
         )
     if name in ("Read", "Glob", "Grep"):
-        target = str(inp.get("file_path") or inp.get("pattern") or inp.get("path") or "")
+        target = redact_preview_text(str(inp.get("file_path") or inp.get("pattern") or inp.get("path") or ""))
         return (
-            f"[{ts_label}] 🔍 {name}: {_one_line(target, 140)}",
+            format_log_line(ts_label, "read", f"{name}: {_one_line(target, 140)}"),
             f"{name}: {_one_line(target, 60)}",
         )
     if name == "StructuredOutput":
-        return f"[{ts_label}] 📋 生成结构化输出 (StructuredOutput)", "生成结构化输出"
+        return format_log_line(ts_label, "tool", "StructuredOutput"), "generating structured output"
 
     if inp:
-        summary = _one_line(json.dumps(inp, ensure_ascii=False), 120)
-        return f"[{ts_label}] 🔧 调用工具 {name}: {summary}", f"调用 {name}"
-    return f"[{ts_label}] 🔧 调用工具 {name}", f"调用 {name}"
+        safe_inp = redact_structured_data(inp)
+        summary = _one_line(json.dumps(safe_inp, ensure_ascii=False), 120)
+        return format_log_line(ts_label, "tool", f"{name}: {summary}"), f"running {name}"
+    return format_log_line(ts_label, "tool", name), f"running {name}"
 
 
 def _format_tool_result_preview(content: Any) -> str:
@@ -256,7 +258,7 @@ def _format_tool_result_preview(content: Any) -> str:
                     parts.append(txt.strip())
         return " ".join(parts).strip()
     if isinstance(content, dict):
-        return json.dumps(content, ensure_ascii=False)
+        return json.dumps(redact_structured_data(content), ensure_ascii=False)
     return ""
 
 
@@ -266,13 +268,13 @@ def format_event_line(obj: dict[str, Any], ts_label: str) -> tuple[str | None, s
 
     # Wrapper synthetic events
     if etype == "worker.steered":
-        msg = str(obj.get("message") or "")
-        return f"[{ts_label}] 🧭 已注入纠偏 (steer): {_one_line(msg, 180)}", "已注入纠偏"
+        msg = redact_preview_text(str(obj.get("message") or ""))
+        return format_log_line(ts_label, "steer", _one_line(msg, 180)), "steered"
     if etype == "worker.interrupt_requested":
-        return f"[{ts_label}] 🛑 已请求中断 (interrupt)", "正在中断"
+        return format_log_line(ts_label, "stop", "interrupt requested"), "interrupting"
     if etype == "worker.idle_timeout":
         secs = obj.get("idle_timeout_seconds", "?")
-        return f"[{ts_label}] ⏱️  静默超时 ({secs}s 无新事件)，正在中止", "静默超时"
+        return format_log_line(ts_label, "stop", f"idle timeout ({secs}s without events), aborting"), "idle timeout"
 
     # Claude system events
     if etype == "system":
@@ -284,26 +286,26 @@ def format_event_line(obj: dict[str, Any], ts_label: str) -> tuple[str | None, s
             sb = obj.get("sandbox_enabled")
             sb_part = f", sandbox={sb}" if isinstance(sb, bool) else ""
             return (
-                f"[{ts_label}] 🧵 会话已建立: {sid} (model={model}, perm={pmode}{sb_part})",
-                "思考/规划",
+                format_log_line(ts_label, "init", f"session={sid} (model={model}, perm={pmode}{sb_part})"),
+                "planning",
             )
         if subtype == "thinking_tokens":
             tok = obj.get("thinking_tokens")
             if tok is None:
                 tok = obj.get("tokens")
             if isinstance(tok, int) and not isinstance(tok, bool):
-                return f"[{ts_label}] 🧠 思考中 ({tok} thinking tokens)", "思考中"
-            return f"[{ts_label}] 🧠 思考中...", "思考中"
+                return format_log_line(ts_label, "think", f"{tok} thinking tokens"), "thinking"
+            return format_log_line(ts_label, "think", "thinking..."), "thinking"
         if subtype == "status":
             status_val = obj.get("status")
             if status_val:
                 s_str = _one_line(str(status_val), 120)
-                return f"[{ts_label}] ℹ️  状态: {s_str}", s_str
+                return format_log_line(ts_label, "state", s_str), s_str
             return None, None
         if subtype in ("hook_started", "hook_response"):
             if obj.get("outcome") == "error" or obj.get("is_error"):
-                detail = _one_line(str(obj.get("stderr") or obj.get("error") or obj), 160)
-                return f"[{ts_label}] ⚠️  Hook 异常: {detail}", None
+                detail = _one_line(redact_preview_text(str(obj.get("stderr") or obj.get("error") or obj)), 160)
+                return format_log_line(ts_label, "warn", f"hook error: {detail}"), None
             return None, None
         return None, None
 
@@ -314,7 +316,7 @@ def format_event_line(obj: dict[str, Any], ts_label: str) -> tuple[str | None, s
             return None, None
         content = msg.get("content")
         if isinstance(content, str) and content.strip():
-            return f"[{ts_label}] 💬 Claude: {_one_line(content, 220)}", None
+            return format_log_line(ts_label, "msg", f"claude: {_one_line(content, 220)}"), None
         if not isinstance(content, list):
             return None, None
 
@@ -327,7 +329,7 @@ def format_event_line(obj: dict[str, Any], ts_label: str) -> tuple[str | None, s
             if btype == "text":
                 txt = str(block.get("text") or "").strip()
                 if txt:
-                    lines.append(f"[{ts_label}] 💬 Claude: {_one_line(txt, 220)}")
+                    lines.append(format_log_line(ts_label, "msg", f"claude: {_one_line(txt, 220)}"))
             elif btype == "tool_use":
                 tline, thint = _format_tool_use_block(block, ts_label)
                 lines.append(tline)
@@ -335,9 +337,9 @@ def format_event_line(obj: dict[str, Any], ts_label: str) -> tuple[str | None, s
             elif btype == "thinking":
                 ttext = str(block.get("thinking") or block.get("text") or "").strip()
                 if ttext:
-                    lines.append(f"[{ts_label}] 🧠 思考: {_one_line(ttext, 140)}")
+                    lines.append(format_log_line(ts_label, "think", _one_line(ttext, 140)))
                     if step_hint is None:
-                        step_hint = "思考中"
+                        step_hint = "thinking"
         if lines:
             return "\n".join(lines), step_hint
         return None, step_hint
@@ -355,15 +357,15 @@ def format_event_line(obj: dict[str, Any], ts_label: str) -> tuple[str | None, s
             if not isinstance(block, dict) or block.get("type") != "tool_result":
                 continue
             is_err = bool(block.get("is_error"))
-            icon = "❌" if is_err else "✅"
-            label = "工具错误" if is_err else "工具完成"
-            preview = _format_tool_result_preview(block.get("content"))
+            tag = "fail" if is_err else "ok"
+            label = "tool error" if is_err else "tool ok"
+            preview = redact_preview_text(_format_tool_result_preview(block.get("content")))
             if preview:
-                lines.append(f"[{ts_label}] {icon} {label}: {_one_line(preview, 160)}")
+                lines.append(format_log_line(ts_label, tag, f"{label}: {_one_line(preview, 160)}"))
             else:
-                lines.append(f"[{ts_label}] {icon} {label}")
+                lines.append(format_log_line(ts_label, tag, label))
         if lines:
-            return "\n".join(lines), "思考/规划下一步"
+            return "\n".join(lines), "planning"
         return None, None
 
     # Control responses in stream mode
@@ -372,8 +374,8 @@ def format_event_line(obj: dict[str, Any], ts_label: str) -> tuple[str | None, s
         sub = str(resp.get("subtype") or "unknown")
         if sub == "error":
             err = resp.get("error") or resp
-            return f"[{ts_label}] ⚠️  控制响应错误: {_one_line(str(err), 160)}", None
-        return f"[{ts_label}] 🎛️  控制指令已确认 ({sub})", None
+            return format_log_line(ts_label, "warn", f"control error: {_one_line(redact_preview_text(str(err)), 160)}"), None
+        return format_log_line(ts_label, "ctrl", f"ack ({sub})"), None
 
     # Partial token streaming deltas (high frequency — keep watch quiet)
     if etype == "stream_event":
@@ -382,13 +384,13 @@ def format_event_line(obj: dict[str, Any], ts_label: str) -> tuple[str | None, s
     # Generic error event
     if etype == "error":
         err = obj.get("error") or obj.get("message") or obj
-        return f"[{ts_label}] ⚠️  错误: {_one_line(str(err), 200)}", None
+        return format_log_line(ts_label, "warn", _one_line(redact_preview_text(str(err)), 200)), None
 
     # Final turn result event
     if etype == "result":
         is_err = bool(obj.get("is_error"))
         subtype = str(obj.get("subtype") or ("error" if is_err else "success"))
-        icon = "🏁" if (subtype == "success" and not is_err) else "❌"
+        tag = "done" if (subtype == "success" and not is_err) else "fail"
         totals = normalize_usage_totals(obj.get("usage"), obj.get("total_cost_usd"))
         parts: list[str] = [f"subtype={subtype}"]
         if totals:
@@ -402,8 +404,8 @@ def format_event_line(obj: dict[str, Any], ts_label: str) -> tuple[str | None, s
                 parts.append(f"out={totals['output']}")
             if "cost_usd" in totals:
                 parts.append(f"cost=${totals['cost_usd']:.4f}")
-        step = "已完成" if not is_err else subtype
-        return f"[{ts_label}] {icon} 本轮结束 ({', '.join(parts)})", step
+        step = "done" if not is_err else subtype
+        return format_log_line(ts_label, tag, ", ".join(parts)), step
 
     return None, None
 

@@ -196,7 +196,7 @@ def run_agy_process(
         "num_turns": None,
         "effective_model": getattr(args, "model", None),
         "effective_permission_mode": None,
-        "current_step": "启动 agy",
+        "current_step": "starting agy",
         "recent_items": [],
         "error_events": [],
         "network_aborted": False,

@@ -358,11 +358,23 @@ time.sleep(30)
             self.assertTrue(ready_file.exists())
             time.sleep(0.2)
 
-            rc_cmd, out_cmd, err_cmd = _run_main_captured(
-                ["interrupt", "--run-dir", str(run_int)]
+            # Run `interrupt` in a separate subprocess so it never races process-global
+            # `contextlib.redirect_stdout` / `os.environ` with the in-process worker thread.
+            py_code = (
+                "import sys; "
+                f"sys.path[:0] = [{str(REPO_ROOT / 'core')!r}, {str(REPO_ROOT)!r}]; "
+                "from providers.agy import adapter; "
+                "raise SystemExit(adapter.main(sys.argv[1:]))"
             )
-            self.assertEqual(rc_cmd, 0, err_cmd)
-            self.assertIn("AGY INTERRUPT REQUESTED", out_cmd)
+            int_proc = subprocess.run(
+                [sys.executable, "-c", py_code, "interrupt", "--run-dir", str(run_int)],
+                capture_output=True,
+                text=True,
+                env=_clean_env(),
+                timeout=15,
+            )
+            self.assertEqual(int_proc.returncode, 0, int_proc.stderr)
+            self.assertIn("AGY INTERRUPT REQUESTED", int_proc.stdout)
             th.join(timeout=10.0)
             self.assertFalse(th.is_alive())
             self.assertEqual(holder.get("rc"), int(ExitCode.INTERRUPTED))

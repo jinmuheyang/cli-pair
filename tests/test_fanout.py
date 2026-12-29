@@ -600,6 +600,23 @@ class FanoutUnitTests(unittest.TestCase):
             ]
             claude_lines = [
                 json.dumps({"type": "system", "subtype": "init", "session_id": "s-1", "model": "opus"}),
+                json.dumps(
+                    {
+                        "type": "assistant",
+                        "message": {
+                            "content": [
+                                {
+                                    "type": "tool_use",
+                                    "name": "CustomApi",
+                                    "input": {
+                                        "api_key": "FANOUT_JSON_API_SECRET",
+                                        "password": "FANOUT_JSON_PASSWORD",
+                                    },
+                                }
+                            ]
+                        },
+                    }
+                ),
                 *[
                     json.dumps(
                         {
@@ -664,7 +681,13 @@ class FanoutUnitTests(unittest.TestCase):
                 self.assertNotIn("secret_0", raw_out)
                 self.assertNotIn("sk-1234567890abcd", raw_out)
                 self.assertNotIn("ghp_1234567890abcdef", raw_out)
+                self.assertNotIn("FANOUT_JSON_API_SECRET", raw_out)
+                self.assertNotIn("FANOUT_JSON_PASSWORD", raw_out)
                 self.assertIn("[fanout]", raw_out)
+                self.assertIn("▸ start  fanout", raw_out)
+                if mode == "full":
+                    self.assertIn("∙ init   [codex] thread=t-1", raw_out)
+                self.assertNotRegex(raw_out, r"[\u4e00-\u9fff\ufe0f\x1b]")
 
     def test_e2e_subprocess_review_fanout_and_recursion_passthrough(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

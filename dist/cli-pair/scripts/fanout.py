@@ -61,6 +61,15 @@ from pair_core.ops import (
     _prune_single_root,
     collect_run_summary,
 )
+from pair_core.log_format import (
+    format_log_line,
+    parse_log_line,
+    sanitize_for_stream,
+    strip_terminal_controls,
+    supports_color,
+    supports_unicode,
+    write_line_safe,
+)
 from pair_core.progress import (
     DEFAULT_ACTIVITY_INTERVAL_SECONDS,
     DEFAULT_HEARTBEAT_SECONDS,
@@ -69,7 +78,7 @@ from pair_core.progress import (
     DEFAULT_REASONING_INTERVAL_SECONDS,
     _clip_line_to_utf8_bytes,
     _short_path,
-    classify_compact_event,
+    classify_compact_event_tagged,
     redact_preview_text,
     resolve_progress_mode,
 )
@@ -765,10 +774,10 @@ class FanoutProgressMux:
         # Per-provider tail & rate-limit state
         self._offsets: dict[str, int] = {p: 0 for p in providers}
         self._events_seen: dict[str, int] = {p: 0 for p in providers}
-        self._current_step: dict[str, str] = {p: "等待事件" for p in providers}
+        self._current_step: dict[str, str] = {p: "waiting" for p in providers}
         self._last_activity_mono: dict[str, float] = {p: -1e9 for p in providers}
         self._last_reasoning_mono: dict[str, float] = {p: -1e9 for p in providers}
-        self._last_line_text: dict[str, str | None] = {p: None for p in providers}
+        self._last_line_key: dict[str, tuple[str, str] | None] = {p: None for p in providers}
         self._member_bytes: dict[str, int] = {p: 0 for p in providers}
         self._overhead_bytes = 0
         self._member_done: dict[str, bool] = {p: False for p in providers}
@@ -788,8 +797,8 @@ class FanoutProgressMux:
         return self._explicit_stream if self._explicit_stream is not None else sys.stderr
 
     def _newline_extra_bytes(self, out: TextIO) -> int:
-        # Windows text streams translate `\n` -> `\r\n` (+1 byte per line) unless StringIO/LF-pinned.
-        if sys.platform == "win32" and not isinstance(out, io.StringIO):
+        # Windows text streams translate `\n` -> `\r\n` (+1 byte per line) unless plain StringIO.
+        if sys.platform == "win32" and type(out) is not io.StringIO:
             return 1
         return 0
 
@@ -812,14 +821,17 @@ class FanoutProgressMux:
         )
         return max(0, (self.max_bytes - reserve) - self._bytes_emitted)
 
-    def _write_line_locked(
+    def _write_tagged_line_locked(
         self,
-        line: str,
+        ts: str,
+        tag: str,
+        detail: str,
         *,
         for_footer: bool = False,
         for_member_done: bool = False,
         allow_clip: bool = False,
         provider_bucket: str | None = None,
+        max_chars: int | None = DEFAULT_LINE_MAX_CHARS,
     ) -> bool:
         out = self._stream()
         nl_extra = self._newline_extra_bytes(out)
@@ -849,25 +861,51 @@ class FanoutProgressMux:
                     return False
                 rem = effective_rem
 
-        encoded_len = len((line + "\n").encode("utf-8", errors="replace")) + nl_extra
-        text_to_write = line
+        use_unicode = supports_unicode(out)
+        use_color = supports_color(out)
+        clipped_detail = sanitize_for_stream(strip_terminal_controls(detail), out)
+        if max_chars is not None and clipped_detail:
+            prefix_len = len(format_log_line(ts, tag, "X", unicode=use_unicode, color=False)) - 1
+            clipped_detail = _one_line(clipped_detail, max(1, max_chars - prefix_len))
+
+        plain_line = format_log_line(ts, tag, clipped_detail, unicode=use_unicode, color=False)
+        can_color = use_color
+        encoded_len = len((plain_line + "\n").encode("utf-8", errors="replace")) + nl_extra
         if encoded_len > rem:
             if not allow_clip:
                 return False
-            clipped = _clip_line_to_utf8_bytes(line, rem - nl_extra)
-            if clipped is None:
-                return False
-            text_to_write = clipped
+            prefix_plain = format_log_line(ts, tag, "X", unicode=use_unicode, color=False)[:-1]
+            prefix_bytes = len(prefix_plain.encode("utf-8", errors="replace"))
+            detail_budget = rem - nl_extra - prefix_bytes
+            clipped_d = (
+                _clip_line_to_utf8_bytes(clipped_detail, detail_budget)
+                if clipped_detail and detail_budget > 1
+                else None
+            )
+            if clipped_d is not None:
+                clipped_detail = clipped_d
+                plain_line = format_log_line(ts, tag, clipped_detail, unicode=use_unicode, color=False)
+            else:
+                fallback = _clip_line_to_utf8_bytes(plain_line, rem - nl_extra)
+                if fallback is None:
+                    return False
+                plain_line = fallback
+                can_color = False
 
-        encoded = (text_to_write + "\n").encode("utf-8", errors="replace")
-        emitted_cost = len(encoded) + nl_extra
-        if self._bytes_emitted + emitted_cost > self.max_bytes:
+        text_to_write = plain_line
+        if can_color:
+            styled = format_log_line(ts, tag, clipped_detail, unicode=use_unicode, color=True)
+            styled_cost = len((styled + "\n").encode("utf-8", errors="replace")) + nl_extra
+            if styled_cost <= rem and self._bytes_emitted + styled_cost <= self.max_bytes:
+                text_to_write = styled
+
+        planned_cost = len((text_to_write + "\n").encode("utf-8", errors="replace")) + nl_extra
+        if self._bytes_emitted + planned_cost > self.max_bytes:
             return False
-        try:
-            out.write(text_to_write + "\n")
-            out.flush()
-        except OSError:
+        ok, written_bytes = write_line_safe(out, text_to_write)
+        if not ok:
             return False
+        emitted_cost = written_bytes + nl_extra
         self._bytes_emitted += emitted_cost
         if provider_bucket is not None:
             self._member_bytes[provider_bucket] += emitted_cost
@@ -880,32 +918,40 @@ class FanoutProgressMux:
         ts = self._ts()
         prov_list = ",".join(self.providers)
         cwd_short = redact_preview_text(_short_path(str(self.cwd)))
-        line1 = _one_line(
-            f"[{ts}] ▶ fanout | providers={prov_list} | mode=read-only | cwd={cwd_short}",
-            DEFAULT_LINE_MAX_CHARS,
+        self._write_tagged_line_locked(
+            ts,
+            "start",
+            f"fanout | providers={prov_list} | read-only | {cwd_short}",
+            allow_clip=True,
         )
-        self._write_line_locked(line1, allow_clip=True)
         fanout_short = redact_preview_text(_short_path(str(self.fanout_dir)))
-        line2 = _one_line(
-            f"[{ts}]   fanout_dir: {fanout_short}",
-            DEFAULT_LINE_MAX_CHARS,
-        )
+        line2_plain = format_log_line(ts, "dir", fanout_short, unicode=supports_unicode(self._stream()), color=False)
         # Emit line 2 only when enough body budget remains for every member to show progress
-        line2_bytes = len((line2 + "\n").encode("utf-8", errors="replace"))
+        line2_bytes = len((line2_plain + "\n").encode("utf-8", errors="replace"))
         if self._remaining_bytes_locked() - line2_bytes >= 50 * len(self.providers):
-            self._write_line_locked(line2, allow_clip=False)
+            self._write_tagged_line_locked(ts, "dir", fanout_short, allow_clip=False)
 
-    def _emit_member_line_locked(self, prov: str, text: str) -> None:
-        clean = _one_line(redact_preview_text(text), DEFAULT_LINE_MAX_CHARS)
-        if not clean or clean == self._last_line_text[prov]:
+    def _emit_member_line_locked(self, prov: str, tag: str, detail: str) -> None:
+        clean = _one_line(redact_preview_text(detail), DEFAULT_LINE_MAX_CHARS)
+        key = (tag, clean)
+        if not clean or key == self._last_line_key[prov]:
             return
-        line = _one_line(f"[{self._ts()}] [{prov}] {clean}", DEFAULT_LINE_MAX_CHARS)
-        if self._write_line_locked(line, allow_clip=True, provider_bucket=prov):
-            self._last_line_text[prov] = clean
+        if self._write_tagged_line_locked(
+            self._ts(),
+            tag,
+            f"[{prov}] {clean}",
+            allow_clip=True,
+            provider_bucket=prov,
+        ):
+            self._last_line_key[prov] = key
         elif not self._cap_notice_emitted and self._remaining_bytes_locked() < 90:
             self._cap_notice_emitted = True
-            notice = f"[{self._ts()}] … fanout 进度流已接近上限，后续仅保留各成员完成状态与汇总"
-            self._write_line_locked(notice, allow_clip=True)
+            self._write_tagged_line_locked(
+                self._ts(),
+                "limit",
+                "fanout progress near cap; keeping completion lines and summary only",
+                allow_clip=True,
+            )
 
     def _process_member_event_locked(self, prov: str, obj: dict[str, Any]) -> None:
         self._events_seen[prov] += 1
@@ -913,31 +959,43 @@ class FanoutProgressMux:
             fmt = self.event_formatters.get(prov)
             if callable(fmt):
                 try:
-                    _kind, formatted = fmt(obj, self._ts())
+                    formatted, step_hint = fmt(obj, self._ts())
                 except Exception:
-                    formatted = None
+                    formatted, step_hint = None, None
+                if step_hint:
+                    self._current_step[prov] = strip_terminal_controls(redact_preview_text(step_hint))
                 if formatted:
-                    self._emit_member_line_locked(prov, formatted)
+                    for raw_ln in str(formatted).splitlines():
+                        ln = raw_ln.strip()
+                        if not ln:
+                            continue
+                        parsed = parse_log_line(ln)
+                        if parsed is not None:
+                            _ts, tag, det = parsed
+                            self._emit_member_line_locked(prov, tag, det or tag)
+                        else:
+                            self._emit_member_line_locked(prov, "msg", ln.lstrip("›> "))
             return
 
-        kind, text, step_hint = classify_compact_event(prov, obj, cwd=self.cwd)
+        kind, tag, detail, step_hint = classify_compact_event_tagged(prov, obj, cwd=self.cwd)
         if step_hint:
             self._current_step[prov] = step_hint
-        if kind in ("skip", "result") or not text:
+        if kind in ("skip", "result") or tag is None:
             return
+        text_detail = detail or ""
         now = time.monotonic()
         if kind == "milestone":
-            self._emit_member_line_locked(prov, text)
+            self._emit_member_line_locked(prov, tag, text_detail)
             return
         if kind == "activity":
             if (now - self._last_activity_mono[prov]) >= self.activity_interval:
                 self._last_activity_mono[prov] = now
-                self._emit_member_line_locked(prov, text)
+                self._emit_member_line_locked(prov, tag, text_detail)
             return
         if kind == "reasoning":
             if (now - self._last_reasoning_mono[prov]) >= self.reasoning_interval:
                 self._last_reasoning_mono[prov] = now
-                self._emit_member_line_locked(prov, text)
+                self._emit_member_line_locked(prov, tag, text_detail)
 
     def _drain_member_locked(self, prov: str, *, allow_partial: bool = False) -> None:
         events_path = self.member_dirs[prov] / "events.jsonl"
@@ -980,8 +1038,12 @@ class FanoutProgressMux:
         summary = redact_preview_text(
             " | ".join(f"{p}:{self._events_seen[p]}ev({self._current_step[p]})" for p in active)
         )
-        hb = _one_line(f"[{self._ts()}] 💓 运行中 {elapsed}s | {summary}", DEFAULT_LINE_MAX_CHARS)
-        self._write_line_locked(hb, allow_clip=False)
+        self._write_tagged_line_locked(
+            self._ts(),
+            "wait",
+            f"{elapsed}s | {summary}",
+            allow_clip=False,
+        )
 
     def _loop(self) -> None:
         while not self._stop_event.is_set():
@@ -995,14 +1057,18 @@ class FanoutProgressMux:
                     self._maybe_emit_heartbeat_locked()
             self._stop_event.wait(self.poll_interval)
 
-    def emit_global_milestone(self, message: str) -> None:
+    def emit_global_milestone(self, message: str, *, tag: str = "warn") -> None:
         if not self.enabled:
             return
         with self._lock:
             if self._closed:
                 return
-            line = _one_line(f"[{self._ts()}] {redact_preview_text(message)}", DEFAULT_LINE_MAX_CHARS)
-            self._write_line_locked(line, allow_clip=True)
+            self._write_tagged_line_locked(
+                self._ts(),
+                tag,
+                redact_preview_text(message),
+                allow_clip=True,
+            )
 
     def mark_member_done(
         self,
@@ -1028,16 +1094,23 @@ class FanoutProgressMux:
             dur = _format_duration_short(elapsed_seconds)
             if member_ok:
                 extra = f", {findings_count} findings" if findings_count is not None else ""
-                msg = f"✅ [{prov}] ok ({dur}, {self._events_seen[prov]} events{extra})"
+                tag = "done"
+                detail = f"[{prov}] ok ({dur}, {self._events_seen[prov]} events{extra})"
             else:
                 hint = (
                     f": {_one_line(redact_preview_text(startup_error_hint), 56)}"
                     if startup_error_hint
                     else ""
                 )
-                msg = f"❌ [{prov}] {logical_status} (exit={process_exit_code}, {dur}){hint}"
-            line = _one_line(f"[{self._ts()}] {msg}", DEFAULT_LINE_MAX_CHARS)
-            self._write_line_locked(line, for_member_done=True, allow_clip=True)
+                tag = "fail"
+                detail = f"[{prov}] {logical_status} (exit={process_exit_code}, {dur}){hint}"
+            self._write_tagged_line_locked(
+                self._ts(),
+                tag,
+                detail,
+                for_member_done=True,
+                allow_clip=True,
+            )
 
     def start(self) -> None:
         if not self.enabled:
@@ -1085,17 +1158,19 @@ class FanoutProgressMux:
             if not self._footer_emitted:
                 self._footer_emitted = True
                 elapsed = _format_duration_short(time.monotonic() - self._started_mono)
-                icon = "🏁" if exit_code == 0 else ("🛑" if exit_code == int(ExitCode.INTERRUPTED) else "❌")
+                tag = "done" if exit_code == 0 else ("stop" if exit_code == int(ExitCode.INTERRUPTED) else "fail")
                 parts = [f"{ok_count}/{total_count} ok", elapsed]
                 if consensus_verdict:
                     parts.append(f"verdict={consensus_verdict}")
                 if exit_code != 0:
                     parts.append(f"status={status} exit={exit_code}")
-                footer = _one_line(
-                    f"[{self._ts()}] {icon} [fanout] {' | '.join(parts)}",
-                    DEFAULT_LINE_MAX_CHARS,
+                self._write_tagged_line_locked(
+                    self._ts(),
+                    tag,
+                    f"[fanout] {' | '.join(parts)}",
+                    for_footer=True,
+                    allow_clip=True,
                 )
-                self._write_line_locked(footer, for_footer=True, allow_clip=True)
             self._closed = True
 
 
@@ -2012,14 +2087,14 @@ def run_fanout(
                 if interrupted and not signal_forwarded:
                     signal_forwarded = True
                     signal_deadline = now + DEFAULT_SIGNAL_GRACE_SECONDS
-                    mux.emit_global_milestone("🛑 收到中断信号，正在优雅停止所有成员…")
+                    mux.emit_global_milestone("interrupt received, stopping all members...", tag="stop")
                     for prov, proc in procs.items():
                         if prov not in member_results and proc.poll() is None:
                             _signal_process_group_interrupt(proc)
                 elif not interrupted and not watchdog_timed_out and now >= watchdog_deadline:
                     watchdog_timed_out = True
                     signal_deadline = now + DEFAULT_SIGNAL_GRACE_SECONDS
-                    mux.emit_global_milestone("⏱️ fanout 总超时保护触发，正在停止未结束成员…")
+                    mux.emit_global_milestone("fanout timeout reached, stopping active members...", tag="stop")
                     for prov, proc in procs.items():
                         if prov not in member_results and proc.poll() is None:
                             _signal_process_group_interrupt(proc)

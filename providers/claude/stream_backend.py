@@ -112,7 +112,7 @@ def run_stream_backend(
         "report_text": "",
         "structured_output": None,
         # Internal live-tracking fields
-        "current_step": "初始化 stream 会话",
+        "current_step": "initializing stream session",
         "ready_for_control": False,
         "turn_active": False,
         "steering_in_progress": False,
@@ -318,12 +318,12 @@ def run_stream_backend(
                                 state["init_meta"] = init_meta
                                 if init_meta.get("session_id"):
                                     state["session_id"] = init_meta["session_id"]
-                                state["current_step"] = "会话已建立"
+                                state["current_step"] = "session initialized"
                             live_dirty = True
                         elif obj.get("subtype") == "thinking_tokens":
                             got_meaningful_event = True
                             with state_lock:
-                                state["current_step"] = "思考中"
+                                state["current_step"] = "thinking"
                         elif obj.get("subtype") == "status" and obj.get("status"):
                             with state_lock:
                                 state["current_step"] = _one_line(str(obj["status"]), 80)
@@ -356,7 +356,7 @@ def run_stream_backend(
                                 elif btype == "thinking":
                                     got_meaningful_event = True
                                     with state_lock:
-                                        state["current_step"] = "思考中"
+                                        state["current_step"] = "thinking"
                                 elif btype == "tool_use":
                                     got_meaningful_event = True
                                     tname = str(block.get("name") or "tool")
@@ -375,15 +375,15 @@ def run_stream_backend(
                                             record_recent(f"{tname}: {fpath or ''}")
                                         elif tname == "Bash":
                                             bcmd = str(tinp.get("command") or "")
-                                            state["current_step"] = f"执行命令: {_one_line(bcmd, 60)}"
+                                            state["current_step"] = f"running: {_one_line(bcmd, 60)}"
                                             record_recent(f"Bash: {bcmd}")
                                         elif tname == "StructuredOutput":
                                             if isinstance(tinp, (dict, list)) and state["structured_output"] is None:
                                                 state["structured_output"] = tinp
-                                            state["current_step"] = "生成结构化输出"
+                                            state["current_step"] = "generating structured output"
                                             record_recent("StructuredOutput")
                                         else:
-                                            state["current_step"] = f"调用 {tname}"
+                                            state["current_step"] = f"running {tname}"
                                             record_recent(f"tool_use: {tname}")
                             if text_parts:
                                 joined = "\n".join(text_parts)
@@ -398,7 +398,7 @@ def run_stream_backend(
                             isinstance(b, dict) and b.get("type") == "tool_result" for b in content
                         ):
                             with state_lock:
-                                state["current_step"] = "思考/规划下一步"
+                                state["current_step"] = "planning"
 
                     elif etype == "error":
                         with state_lock:
@@ -424,7 +424,7 @@ def run_stream_backend(
                             if state["steering_in_progress"]:
                                 # Soft-interrupt result before follow-up steered turn: do NOT end the run.
                                 state["turn_active"] = False
-                                state["current_step"] = "准备发送纠偏指令"
+                                state["current_step"] = "preparing steer message"
                                 steer_interrupt_done.set()
                             else:
                                 state["turn_active"] = False
@@ -612,7 +612,7 @@ def run_stream_backend(
                                             state["structured_output"] = None
                                             state["steers_sent"] += 1
                                             state["last_activity_mono"] = time.monotonic()
-                                            state["current_step"] = "已注入纠偏"
+                                            state["current_step"] = "steered"
                                             steers_sent = state["steers_sent"]
                                             sid = state["session_id"]
                                             num_turns = state["num_turns"]
@@ -659,7 +659,7 @@ def run_stream_backend(
                         else:
                             with state_lock:
                                 state["interrupt_requested"] = True
-                                state["current_step"] = "正在中断"
+                                state["current_step"] = "interrupting"
                                 record_recent("interrupt requested")
                             append_synthetic_event(
                                 {

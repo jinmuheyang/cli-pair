@@ -7,9 +7,11 @@ import contextlib
 import io
 import json
 import os
+import re
 import sys
 import tempfile
 import threading
+import unicodedata
 import unittest
 import warnings
 from pathlib import Path
@@ -20,6 +22,7 @@ for _p in (str(REPO_ROOT / "core"), str(REPO_ROOT)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+from pair_core import log_format as core_log_format  # noqa: E402
 from pair_core import progress as core_progress  # noqa: E402
 from pair_core import watch as core_watch  # noqa: E402
 from providers.agy import adapter as agy_adapter  # noqa: E402
@@ -73,7 +76,7 @@ class ProgressModeAndClassifierTests(unittest.TestCase):
             cwd=cwd,
         )
         self.assertEqual(kind, "activity")
-        self.assertEqual(text, "⚙️ 命令: rg -n foo core/")
+        self.assertEqual(text, "$ cmd    rg -n foo core/")
 
         # Successful command completion + stdout is suppressed (non-redundant)
         kind_ok, text_ok, _ = core_progress.classify_compact_event(
@@ -132,7 +135,7 @@ class ProgressModeAndClassifierTests(unittest.TestCase):
             cwd=cwd,
         )
         self.assertEqual(kind_edit, "milestone")
-        self.assertIn("📝 编辑:", text_edit or "")
+        self.assertIn("~ edit   ", text_edit or "")
 
     def test_claude_and_agy_compact_classification_are_concise_and_non_redundant(self) -> None:
         cwd = Path("/tmp/demo-repo")
@@ -190,7 +193,7 @@ class ProgressModeAndClassifierTests(unittest.TestCase):
             cwd=cwd,
         )
         self.assertEqual(k_agy, "milestone")
-        self.assertIn("📝 编辑:", t_agy or "")
+        self.assertIn("~ edit   ", t_agy or "")
         self.assertNotIn("HUGE FILE CONTENT", t_agy or "")
 
 
@@ -256,14 +259,16 @@ class LiveProgressEmitterTests(unittest.TestCase):
             out_lines = output.splitlines()
             out_bytes = len(output.encode("utf-8"))
 
-            self.assertIn("▶ codex start", out_lines[0])
-            self.assertIn("watch:", out_lines[1])
-            self.assertIn("🧵 thread=thr-budget-1", output)
-            self.assertIn("精简进度已达上限", output)
-            self.assertTrue(out_lines[-1].startswith("[") and "🏁 完成" in out_lines[-1])
+            self.assertIn("▸ start  codex start", out_lines[0])
+            self.assertIn("∙ watch  ", out_lines[1])
+            self.assertIn("∙ init   thread=thr-budget-1", output)
+            self.assertIn("∙ limit  compact cap reached", output)
+            self.assertTrue(out_lines[-1].startswith("[") and "✓ done   ok |" in out_lines[-1])
             self.assertIn("in=12.4k", out_lines[-1])
             self.assertIn("cached=9.8k", out_lines[-1])
             self.assertIn("out=1.1k", out_lines[-1])
+            # Strictly pure English, no CJK or ANSI escapes on non-TTY stream
+            self.assertIsNone(re.search(r"[\u4e00-\u9fff\ufe0f\x1b]", output))
             # Strictly bounded lines & bytes (NEVER exceeds max_bytes!)
             self.assertLessEqual(len(out_lines), 16)
             self.assertLessEqual(out_bytes, 2200)
@@ -330,7 +335,7 @@ class LiveProgressEmitterTests(unittest.TestCase):
         )
         self.assertEqual(k_c, "activity")
         assert t_c is not None
-        self.assertFalse(t_c.startswith('⚙️ 命令: "'))
+        self.assertFalse(t_c.startswith('$ cmd    "'))
         self.assertNotIn("set -euo", t_c)
         for s in secret_tokens:
             self.assertNotIn(s, t_c)
@@ -413,7 +418,7 @@ class LiveProgressEmitterTests(unittest.TestCase):
             em.start()
             em.stop(status="ok", exit_code=0)
             lines = buf.getvalue().splitlines()
-            fail_lines = [ln for ln in lines if "❌ 命令失败" in ln]
+            fail_lines = [ln for ln in lines if "✗ fail   cmd exit=" in ln]
             self.assertEqual(len(fail_lines), 1)
             self.assertNotIn("python -m unittest", fail_lines[0])
             self.assertIn("exit=127", fail_lines[0])
@@ -456,7 +461,7 @@ class LiveProgressEmitterTests(unittest.TestCase):
             orig_join = em._thread.join  # type: ignore[union-attr]
             with mock.patch.object(em._thread, "join", side_effect=lambda timeout=None: orig_join(timeout=0.05)):  # type: ignore[arg-type]
                 em.stop(status="ok", exit_code=0)
-            self.assertNotIn("🏁", buf.getvalue())
+            self.assertNotIn("✓ done", buf.getvalue())
             unblock.set()
             orig_join(timeout=2.0)
 
@@ -513,8 +518,9 @@ class LiveProgressEmitterTests(unittest.TestCase):
             em_full.start()
             em_full.stop(status="ok", exit_code=0)
             full_out = buf_full.getvalue()
-            self.assertIn("会话已建立: s-1", full_out)
-            self.assertIn("hello full", full_out)
+            self.assertIn("∙ init   session=s-1", full_out)
+            self.assertIn("∙ msg    claude: hello full", full_out)
+            self.assertIsNone(re.search(r"[\u4e00-\u9fff\ufe0f\x1b]", full_out))
 
     def test_provider_runners_keep_stdout_clean_and_emit_progress_to_stderr(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -570,15 +576,16 @@ class LiveProgressEmitterTests(unittest.TestCase):
             # stdout remains strictly clean structured summary + report
             self.assertTrue(stdout_text.startswith("=== CODEX RUN COMPLETE ==="))
             self.assertIn("FINAL CODEX ANSWER", stdout_text)
-            self.assertNotIn("▶ codex start", stdout_text)
+            self.assertNotIn("▸ start  codex start", stdout_text)
 
             # stderr receives bounded compact progress with zero redundancy
-            self.assertIn("▶ codex start", stderr_text)
-            self.assertIn("🧵 thread=t-live-1", stderr_text)
-            self.assertIn("⚙️ 命令: git status", stderr_text)
-            self.assertIn("🏁 完成", stderr_text)
+            self.assertIn("▸ start  codex start", stderr_text)
+            self.assertIn("∙ init   thread=t-live-1", stderr_text)
+            self.assertIn("$ cmd    git status", stderr_text)
+            self.assertIn("✓ done   ok |", stderr_text)
             self.assertNotIn("FINAL CODEX ANSWER", stderr_text)
-            self.assertNotIn("命令完成 (exit=0)", stderr_text)
+            self.assertNotIn("cmd exit=0", stderr_text)
+            self.assertIsNone(re.search(r"[\u4e00-\u9fff\ufe0f\x1b]", stderr_text))
 
             # --progress off silences stderr completely
             out_off = io.StringIO()
@@ -639,9 +646,359 @@ class LiveProgressEmitterTests(unittest.TestCase):
                     )
             self.assertEqual(rc_agy, 0)
             self.assertTrue(agy_out.getvalue().startswith("=== AGY RUN COMPLETE ==="))
-            self.assertIn("▶ agy start", agy_err.getvalue())
-            self.assertIn("🧵 conversation=cid-1", agy_err.getvalue())
-            self.assertIn("🏁 完成", agy_err.getvalue())
+            self.assertIn("▸ start  agy start", agy_err.getvalue())
+            self.assertIn("∙ init   conversation=cid-1", agy_err.getvalue())
+            self.assertIn("✓ done   ok |", agy_err.getvalue())
+            self.assertIsNone(re.search(r"[\u4e00-\u9fff\ufe0f\x1b]", agy_err.getvalue()))
+
+    def test_log_format_glyph_eaw_ascii_fallback_and_tty_color(self) -> None:
+        # 1. Every configured Unicode glyph is strictly 1-cell (EAW=N/Na) with no U+FE0F
+        all_unicode_glyphs = [spec[0] for spec in core_log_format.TAG_SPECS.values()] + [
+            core_log_format.SUB_GLYPH_UNICODE
+        ]
+        for glyph in all_unicode_glyphs:
+            self.assertEqual(len(glyph), 1, f"Multi-codepoint glyph not allowed: {glyph!r}")
+            self.assertIn(
+                unicodedata.east_asian_width(glyph),
+                ("N", "Na"),
+                f"Glyph {glyph!r} (U+{ord(glyph):04X}) must have East Asian Width N or Na",
+            )
+        for tag, spec in core_log_format.TAG_SPECS.items():
+            self.assertLessEqual(len(tag), core_log_format.TAG_WIDTH)
+            self.assertEqual(len(spec[1]), 1)
+            self.assertTrue(spec[1].isascii())
+
+        # 2. All tags align the detail column at the exact same offset (column 20 / 0-indexed)
+        for tag in core_log_format.TAG_SPECS:
+            u_line = core_log_format.format_log_line("00:04:12", tag, "payload", unicode=True, color=False)
+            a_line = core_log_format.format_log_line("00:04:12", tag, "payload", unicode=False, color=False)
+            self.assertEqual(u_line.index("payload"), 20, f"Misaligned Unicode line: {u_line!r}")
+            self.assertEqual(a_line.index("payload"), 20, f"Misaligned ASCII line: {a_line!r}")
+            self.assertTrue(a_line.isascii())
+            self.assertEqual(core_log_format.parse_log_line(u_line), ("00:04:12", tag, "payload"))
+            self.assertEqual(core_log_format.parse_log_line(a_line), ("00:04:12", tag, "payload"))
+
+        # 3. Stream encoding detection switches to pure ASCII for legacy cp936 / cp1252 / ascii streams
+        class EncodedStream(io.StringIO):
+            def __init__(self, enc: str, tty: bool = False) -> None:
+                super().__init__()
+                self._enc = enc
+                self._tty = tty
+
+            @property
+            def encoding(self) -> str:  # type: ignore[override]
+                return self._enc
+
+            def isatty(self) -> bool:
+                return self._tty
+
+        self.assertTrue(core_log_format.supports_unicode(EncodedStream("utf-8")))
+        for legacy in ("cp936", "cp1252", "ascii", "latin-1"):
+            self.assertFalse(core_log_format.supports_unicode(EncodedStream(legacy)))
+
+        # 4. Color detection strictly honors TTY, NO_COLOR, and TERM=dumb
+        self.assertFalse(core_log_format.supports_color(EncodedStream("utf-8", tty=False), env={}))
+        self.assertFalse(core_log_format.supports_color(EncodedStream("utf-8", tty=True), env={"NO_COLOR": "1"}))
+        self.assertFalse(core_log_format.supports_color(EncodedStream("utf-8", tty=True), env={"TERM": "dumb"}))
+        with mock.patch.object(core_log_format.sys, "platform", "darwin"):
+            self.assertTrue(core_log_format.supports_color(EncodedStream("utf-8", tty=True), env={"TERM": "xterm-256color"}))
+            self.assertTrue(core_log_format.supports_color(EncodedStream("utf-8", tty=True), env={"NO_COLOR": ""}))
+        with mock.patch.object(core_log_format.sys, "platform", "win32"):
+            self.assertFalse(core_log_format.supports_color(EncodedStream("utf-8", tty=True), env={}))
+            self.assertFalse(core_log_format.supports_color(EncodedStream("utf-8", tty=True), env={"TERM": "xterm"}))
+            self.assertTrue(core_log_format.supports_color(EncodedStream("utf-8", tty=True), env={"WT_SESSION": "1"}))
+
+        # 5. LiveProgressEmitter respects ASCII fallback AND strict max_bytes on color TTYs without broken ANSI
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp).resolve()
+            run_dir = t / "20261230-001000-abcdef01"
+            run_dir.mkdir()
+            events_path = run_dir / "events.jsonl"
+            events_path.write_text(
+                "\n".join(
+                    [
+                        json.dumps({"type": "thread.started", "thread_id": "thr-style-1"}),
+                        json.dumps({"type": "item.started", "item": {"type": "command_execution", "command": "pytest -q"}}),
+                        json.dumps({"type": "item.completed", "item": {"type": "file_change", "changes": [{"path": str(t / "a.py")}]}}),
+                        json.dumps({"type": "turn.completed", "usage": {"input_tokens": 1200, "output_tokens": 80}}),
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+
+            # cp936 non-TTY -> pure ASCII, zero ANSI escapes
+            cp936_stream = EncodedStream("cp936", tty=False)
+            em_ascii = core_progress.LiveProgressEmitter(
+                provider="codex",
+                action="start",
+                mode="read-only",
+                backend="exec",
+                cwd=t,
+                run_dir=run_dir,
+                events_path=events_path,
+                format_event_line=codex_events.format_event_line,
+                progress_mode="compact",
+                stream=cp936_stream,
+                poll_interval=0.02,
+            )
+            em_ascii.start()
+            em_ascii.stop(status="ok", exit_code=0)
+            ascii_out = cp936_stream.getvalue()
+            self.assertTrue(ascii_out.isascii(), f"Non-ASCII leaked into cp936 output: {ascii_out!r}")
+            self.assertNotIn("\x1b[", ascii_out)
+            self.assertIn("> start  codex start", ascii_out)
+            self.assertIn(". init   thread=thr-style-1", ascii_out)
+            self.assertIn("$ cmd    pytest -q", ascii_out)
+            self.assertIn("~ edit   a.py", ascii_out)
+            self.assertIn("+ done   ok |", ascii_out)
+
+            # Real UTF-8 TTY -> subtle ANSI codes, balanced resets, strictly <= max_bytes even under tight cap
+            with mock.patch.object(core_log_format.sys, "platform", "darwin"):
+                with mock.patch.dict(os.environ, {"TERM": "xterm-256color"}, clear=True):
+                    tty_stream = EncodedStream("utf-8", tty=True)
+                    em_tty = core_progress.LiveProgressEmitter(
+                        provider="codex",
+                        action="start",
+                        mode="read-only",
+                        backend="exec",
+                        cwd=t,
+                        run_dir=run_dir,
+                        events_path=events_path,
+                        format_event_line=codex_events.format_event_line,
+                        progress_mode="compact",
+                        stream=tty_stream,
+                        max_bytes=220,
+                        poll_interval=0.02,
+                    )
+                    em_tty.start()
+                    em_tty.stop(status="ok", exit_code=0)
+                    tty_out = tty_stream.getvalue()
+                    self.assertLessEqual(len(tty_out.encode("utf-8")), 220)
+                    self.assertIn("\x1b[", tty_out)
+                    # Every styled line must close all SGR codes cleanly (never truncated mid-escape)
+                    for ln in tty_out.splitlines():
+                        if "\x1b[" in ln:
+                            self.assertTrue(
+                                ln.count("\x1b[0m") >= 1 and not re.search(r"\x1b\[[0-9;]*$", ln),
+                                f"Unclosed/truncated ANSI escape in line: {ln!r}",
+                            )
+
+    def test_adversarial_log_hardening_encoding_crlf_ansi_injection_and_full_redaction(self) -> None:
+        # LOG-001 & LOG-002: Missing encoding fails safe to ASCII; strict encoding streams never raise
+        class StrictEncodedStream:
+            def __init__(self, enc: str | None, *, crlf: bool = False) -> None:
+                self.encoding = enc
+                self._crlf = crlf
+                self.raw_bytes = bytearray()
+
+            def write(self, s: str) -> int:
+                codec = self.encoding or "ascii"
+                payload = s.replace("\n", "\r\n") if self._crlf else s
+                self.raw_bytes.extend(payload.encode(codec))
+                return len(s)
+
+            def flush(self) -> None:
+                return None
+
+            def isatty(self) -> bool:
+                return False
+
+            def text(self) -> str:
+                return self.raw_bytes.decode(self.encoding or "ascii")
+
+        none_stream = StrictEncodedStream(None)
+        self.assertFalse(core_log_format.supports_unicode(none_stream))
+
+        # LOG-005: Untrusted ANSI SGR / OSC / C1 CSI control sequences are stripped cleanly
+        poisoned = "\x1b[31mRED\x1b[0m \x1b]0;evil-title\x07 \x9b32mC1\r\x07ok"
+        rendered_plain = core_log_format.format_log_line("00:01:02", "warn", poisoned, unicode=True, color=False)
+        self.assertNotIn("\x1b", rendered_plain)
+        self.assertNotIn("\x9b", rendered_plain)
+        self.assertNotIn("\x07", rendered_plain)
+        self.assertNotIn("\r", rendered_plain)
+        self.assertIn("RED", rendered_plain)
+        self.assertIn("ok", rendered_plain)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp).resolve()
+            run_dir = t / "run-hardening"
+            run_dir.mkdir()
+            events_path = run_dir / "events.jsonl"
+            events_path.write_text(
+                "\n".join(
+                    [
+                        json.dumps({"type": "thread.started", "thread_id": "t-hard-1"}),
+                        json.dumps(
+                            {
+                                "type": "item.started",
+                                "item": {
+                                    "type": "command_execution",
+                                    "command": "curl -H 'Authorization: Bearer FULL_SECRET_1' https://u:p@api.test/x?k=1 && echo \x1b[31m中文🚀\x1b[0m",
+                                },
+                            }
+                        ),
+                        json.dumps(
+                            {
+                                "type": "item.completed",
+                                "item": {
+                                    "type": "command_execution",
+                                    "command": "echo hi",
+                                    "exit_code": 1,
+                                    "aggregated_output": "token=ghp_0123456789abcdef \x1b[31m中文🚀\x1b[0m",
+                                },
+                            }
+                        ),
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+
+            # LOG-001 & LOG-002: Missing encoding, cp1252, and cp936 streams never crash on Chinese/emoji details
+            for enc in (None, "cp1252", "cp936"):
+                stream_strict = StrictEncodedStream(enc)
+                em_strict = core_progress.LiveProgressEmitter(
+                    provider="codex",
+                    action="start",
+                    mode="read-only",
+                    backend="exec",
+                    cwd=t,
+                    run_dir=run_dir,
+                    events_path=events_path,
+                    format_event_line=codex_events.format_event_line,
+                    progress_mode="compact",
+                    stream=stream_strict,  # type: ignore[arg-type]
+                    activity_interval=0.0,
+                    poll_interval=0.02,
+                )
+                em_strict.start()
+                em_strict.stop(status="ok", exit_code=0)
+                out_txt = stream_strict.text()
+                self.assertIn("> start  codex start", out_txt)
+                self.assertNotIn("\x1b", out_txt)
+                self.assertNotIn("FULL_SECRET_1", out_txt)
+
+            # LOG-003: Windows CRLF text-stream expansion is strictly accounted for in max_bytes
+            with mock.patch.object(core_progress.sys, "platform", "win32"):
+                for budget in (50, 120, 220):
+                    win_stream = StrictEncodedStream("utf-8", crlf=True)
+                    em_win = core_progress.LiveProgressEmitter(
+                        provider="codex",
+                        action="start",
+                        mode="read-only",
+                        backend="exec",
+                        cwd=t,
+                        run_dir=run_dir,
+                        events_path=events_path,
+                        format_event_line=codex_events.format_event_line,
+                        progress_mode="compact",
+                        stream=win_stream,  # type: ignore[arg-type]
+                        max_bytes=budget,
+                        activity_interval=0.0,
+                        poll_interval=0.02,
+                    )
+                    em_win.start()
+                    em_win.stop(status="ok", exit_code=0)
+                    self.assertLessEqual(
+                        len(win_stream.raw_bytes),
+                        budget,
+                        f"Windows CRLF output ({len(win_stream.raw_bytes)}B) exceeded max_bytes={budget}",
+                    )
+
+            # LOG-006 & LOG-007: Live full-mode & structured tool-input JSON secrets are redacted (incl. step_hint)
+            claude_ev = run_dir / "claude_events.jsonl"
+            claude_ev.write_text(
+                "\n".join(
+                    [
+                        json.dumps({"type": "system", "subtype": "init", "session_id": "s-red-1", "model": "opus"}),
+                        json.dumps(
+                            {
+                                "type": "assistant",
+                                "message": {
+                                    "content": [
+                                        {
+                                            "type": "tool_use",
+                                            "name": "CustomHttp",
+                                            "input": {
+                                                "api_key": "SECRET_API_KEY_VAL",
+                                                "password": "SECRET_PASSWORD_VAL",
+                                                "nested": {"accessToken": "SECRET_NESTED_TOKEN"},
+                                                "input_tokens": 1200,
+                                            },
+                                        },
+                                        {
+                                            "type": "tool_use",
+                                            "name": "Bash",
+                                            "input": {"command": "curl -H 'Authorization: Bearer FULL_MODE_BEARER' https://x.test"},
+                                        },
+                                    ]
+                                },
+                            }
+                        ),
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            full_buf = io.StringIO()
+            em_full = core_progress.LiveProgressEmitter(
+                provider="claude",
+                action="start",
+                mode="read-only",
+                backend="print",
+                cwd=t,
+                run_dir=run_dir,
+                events_path=claude_ev,
+                format_event_line=claude_events.format_event_line,
+                progress_mode="full",
+                stream=full_buf,
+                poll_interval=0.02,
+            )
+            em_full.start()
+            em_full.stop(status="ok", exit_code=0)
+            full_txt = full_buf.getvalue()
+            self.assertNotIn("SECRET_API_KEY_VAL", full_txt)
+            self.assertNotIn("SECRET_PASSWORD_VAL", full_txt)
+            self.assertNotIn("SECRET_NESTED_TOKEN", full_txt)
+            self.assertNotIn("FULL_MODE_BEARER", full_txt)
+            self.assertNotIn("FULL_MODE_BEARER", em_full._current_step)
+            self.assertIn("1200", full_txt)
+            self.assertIn("<redacted>", full_txt)
+
+            # watch.emit_line & summary strip controls (incl. CR/LF) and redact secrets in metadata
+            watch_run = t / "run-watch-sec"
+            watch_run.mkdir()
+            (watch_run / "events.jsonl").write_text("", encoding="utf-8")
+            (watch_run / "meta.json").write_text(
+                json.dumps(
+                    {
+                        "status": "ok\nFORGED_LINE\x1b[31m",
+                        "exit_code": 0,
+                        "elapsed_seconds": 1.2,
+                        "cwd": "https://user:watchSecret@example.com/repo?token=wtok99",
+                        "conversation_id": "cid-sec-1",
+                        "report_path": str(watch_run / "sk-watchsecret123456.md"),
+                    }
+                ),
+                encoding="utf-8",
+            )
+            w_args = argparse.Namespace(
+                runs_root=str(t),
+                run_dir=str(watch_run),
+                no_follow=True,
+                heartbeat=20.0,
+            )
+            w_buf = io.StringIO()
+            with contextlib.redirect_stdout(w_buf):
+                rc_w = agy_events.run_watch(w_args)
+            self.assertEqual(rc_w, 0)
+            w_out = w_buf.getvalue()
+            self.assertNotIn("\x1b", w_out)
+            self.assertNotIn("watchSecret", w_out)
+            self.assertNotIn("wtok99", w_out)
+            self.assertNotIn("sk-watchsecret123456", w_out)
+            self.assertNotIn("\nFORGED_LINE", w_out)
 
 
 class CrossPlatformWatchTerminalTests(unittest.TestCase):

@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from pair_core.common import _one_line
+from pair_core.log_format import format_log_line, redact_preview_text, redact_structured_data
 from pair_core.watch import launch_watch_terminal as _core_launch_watch_terminal
 from pair_core.watch import run_watch as _core_run_watch
 
@@ -243,10 +244,10 @@ def format_event_line(obj: dict[str, Any], ts_label: str) -> tuple[str | None, s
     # Wrapper synthetic events
     etype = obj.get("type")
     if etype == "worker.interrupt_requested":
-        return f"[{ts_label}] 🛑 已请求中断 (SIGINT)", "正在中断"
+        return format_log_line(ts_label, "stop", "interrupt requested (SIGINT)"), "interrupting"
     if etype == "worker.idle_timeout":
         secs = obj.get("idle_timeout_seconds", "?")
-        return f"[{ts_label}] ⏱️  静默超时 ({secs}s 无新事件)，正在中止", "静默超时"
+        return format_log_line(ts_label, "stop", f"idle timeout ({secs}s without events), aborting"), "idle timeout"
 
     ev = obj.get("event")
     if ev == "init":
@@ -254,7 +255,7 @@ def format_event_line(obj: dict[str, Any], ts_label: str) -> tuple[str | None, s
         cid = meta.get("conversation_id") or "unknown"
         model = meta.get("model") or "default"
         pmode = meta.get("permission_mode") or "unknown"
-        return f"[{ts_label}] 🧵 对话已建立: {cid} (model={model}, perm={pmode})", "思考/规划"
+        return format_log_line(ts_label, "init", f"conversation={cid} (model={model}, perm={pmode})"), "planning"
 
     if ev == "step_update":
         su = obj.get("step_update")
@@ -267,18 +268,22 @@ def format_event_line(obj: dict[str, Any], ts_label: str) -> tuple[str | None, s
             ti = su.get("tool_info") if isinstance(su.get("tool_info"), dict) else {}
             if state == "ACTIVE":
                 params = ti.get("parameters")
-                preview = _one_line(json.dumps(params, ensure_ascii=False), 100) if params else ""
-                line = f"[{ts_label}] 🔧 调用工具 {tool_name}: {preview}" if preview else f"[{ts_label}] 🔧 调用工具 {tool_name}"
-                return line, f"调用 {tool_name}"
+                preview = (
+                    _one_line(json.dumps(redact_structured_data(params), ensure_ascii=False), 100)
+                    if params
+                    else ""
+                )
+                detail = f"{tool_name}: {preview}" if preview else tool_name
+                return format_log_line(ts_label, "tool", detail), f"running {tool_name}"
             if state == "ERROR":
                 err_obj = ti.get("error") if isinstance(ti.get("error"), dict) else {}
-                msg = _one_line(str(err_obj.get("message") or "tool error"), 140)
-                return f"[{ts_label}] ❌ 工具失败 {tool_name}: {msg}", f"{tool_name} 失败"
+                msg = _one_line(redact_preview_text(str(err_obj.get("message") or "tool error")), 140)
+                return format_log_line(ts_label, "fail", f"{tool_name}: {msg}"), f"{tool_name} failed"
             return None, None
         if step_type == "agent_response" and state == "DONE":
-            return f"[{ts_label}] 💬 已生成回复", "生成回复"
+            return format_log_line(ts_label, "msg", "response ready"), "drafting reply"
         if step_type == "checkpoint" and state == "DONE":
-            return None, "检查点"
+            return None, "checkpoint"
         return None, None
 
     if ev == "result":
@@ -286,14 +291,14 @@ def format_event_line(obj: dict[str, Any], ts_label: str) -> tuple[str | None, s
         if not isinstance(res, dict):
             return None, None
         status = str(res.get("status") or "UNKNOWN")
-        icon = "✅" if status == "SUCCESS" else "❌"
+        tag = "done" if status == "SUCCESS" else "fail"
         totals = normalize_usage_totals(res.get("usage"))
         parts = [f"status={status}"]
         if totals:
             for k in ("input", "cached", "output", "thinking"):
                 if k in totals:
                     parts.append(f"{k}={totals[k]}")
-        return f"[{ts_label}] {icon} 本轮结束 ({', '.join(parts)})", status
+        return format_log_line(ts_label, tag, ", ".join(parts)), status
 
     return None, None
 

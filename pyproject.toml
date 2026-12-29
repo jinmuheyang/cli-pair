@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "cli-pair"
-version = "1.3.0"
+version = "1.4.0"
 description = "Delegate to local Codex, Claude Code, or Antigravity CLI (agy): heavy coding, test-guarded fix loops, read-only code/diff reviews, parallel multi-provider fanout, blind peer collaboration, and parallel worktrees."
 readme = "README.md"
 license = "Apache-2.0"
