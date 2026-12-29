@@ -26,7 +26,7 @@ All four packages share the same runtime directory (`~/.cli-pair/`), so switchin
 - **Independent read-only code reviews (`standard` or `adversarial`)**: Get a fresh, sandboxed second pair of eyes on diffs or modules with schema-validated JSON findings and automatic file/line verification.
 - **Blind peer collaboration**: Discuss architecture, RFCs, or agent rules with a second model without anchoring bias — each model forms its own view first, cross-examines disagreements in at most one follow-up round, and summarizes consensus vs. open trade-offs.
 - **Parallel multi-provider fan-out (`fanout`)**: Send one `read-only` prompt to 2–3 peer CLIs simultaneously (`--providers auto` excludes the current host), watch bounded multiplexed progress on `stderr`, and compare structured `--receipt review` findings across models.
-- **Isolated parallel Git worktrees**: Run side tracks or multi-wave dependent changes in managed detached worktrees without touching your main working tree until you review and approve.
+- **Isolated parallel Git worktrees & per-run net-delta patches**: Run side tracks or multi-wave dependent changes in managed detached worktrees without touching your main working tree until you review and approve, or delegate in-place on an already-dirty workspace with automatic zero-pollution `<run_dir>/net-delta.patch` extraction (isolated temporary Git index/objects; zero writes to `.git/`).
 
 ## How to Use It
 

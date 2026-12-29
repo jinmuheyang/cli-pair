@@ -19,6 +19,7 @@ from pair_core.common import (
 )
 from pair_core.contract import ExitCode, ProviderCapabilities
 from pair_core.doctor import ProviderDoctorConfig, run_doctor
+from pair_core.git_ops import GitNetDeltaTracker, format_net_delta_summary
 from pair_core.ops import (
     ProviderOpsConfig,
     run_interrupt,
@@ -290,12 +291,14 @@ def main(
 
 __all__ = [
     "CAPABILITIES",
+    "GitNetDeltaTracker",
     "build_child_env",
     "build_command",
     "build_effective_settings",
     "build_parser",
     "check_recursion_guard",
     "find_agy_bin",
+    "format_net_delta_summary",
     "get_doctor_config",
     "get_ops_config",
     "ground_review_findings",

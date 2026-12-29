@@ -26,11 +26,13 @@ from pair_core.common import (
 )
 from pair_core.contract import ExitCode, normalize_meta_fields, status_to_exit_code
 from pair_core.git_ops import (
+    GitNetDeltaTracker,
     create_managed_worktree,
-    format_git_diff_summary,
+    format_net_delta_summary,
     git_rev_parse_head,
     git_worktree_is_clean,
     remove_managed_worktree,
+    should_print_net_delta_summary,
     summarize_git_diff,
 )
 from pair_core.progress import LiveProgressEmitter, resolve_progress_mode
@@ -271,63 +273,77 @@ def run_execution(
     state: dict[str, Any] = {}
     cmd: list[str] = []
 
-    progress = LiveProgressEmitter(
-        provider=PROVIDER,
-        action=args.action,
-        mode=args.mode,
-        backend=args.backend,
-        cwd=cwd,
-        run_dir=run_dir,
-        events_path=events_path,
-        format_event_line=format_event_line,
-        entrypoint=entrypoint,
-        prefix_args=prefix_args,
-        worktree_path=worktree_path,
-        progress_mode=progress_mode,
-    )
-    progress.start()
+    net_delta_tracker: GitNetDeltaTracker | None = None
     try:
-        if args.backend == "stream":
-            cmd, state = run_stream_backend(
-                args,
-                agy_bin,
-                effective_cwd,
-                prompt_text,
-                run_dir,
-                events_path,
-                stderr_path,
-                report_path,
-                live_path,
-                effective_settings_path=effective_settings_path,
-                schema_path=schema_path,
-                child_env=child_env,
-                live_extra=live_extra,
-                entrypoint=entrypoint,
-                prefix_args=prefix_args,
+        if args.mode != "read-only" or bool(getattr(args, "worktree", False)):
+            net_delta_tracker = GitNetDeltaTracker(
+                Path(worktree_path) if worktree_path else effective_cwd,
+                run_dir=run_dir,
+                pre_head=pre_head,
             )
-        else:
-            cmd, state = run_print_backend(
-                args,
-                agy_bin,
-                effective_cwd,
-                prompt_text,
-                run_dir,
-                events_path,
-                stderr_path,
-                report_path,
-                live_path,
-                effective_settings_path=effective_settings_path,
-                schema_path=schema_path,
-                child_env=child_env,
-                live_extra=live_extra,
-                entrypoint=entrypoint,
-                prefix_args=prefix_args,
-            )
-    except Exception:
-        progress.stop(status="error", exit_code=1)
-        if worktree_managed and worktree_repo_root and worktree_path:
-            if git_worktree_is_clean(Path(worktree_path), expected_head=worktree_head):
-                remove_managed_worktree(worktree_repo_root, worktree_path, force=False)
+            net_delta_tracker.capture_pre()
+
+        progress = LiveProgressEmitter(
+            provider=PROVIDER,
+            action=args.action,
+            mode=args.mode,
+            backend=args.backend,
+            cwd=cwd,
+            run_dir=run_dir,
+            events_path=events_path,
+            format_event_line=format_event_line,
+            entrypoint=entrypoint,
+            prefix_args=prefix_args,
+            worktree_path=worktree_path,
+            progress_mode=progress_mode,
+        )
+        progress.start()
+        try:
+            if args.backend == "stream":
+                cmd, state = run_stream_backend(
+                    args,
+                    agy_bin,
+                    effective_cwd,
+                    prompt_text,
+                    run_dir,
+                    events_path,
+                    stderr_path,
+                    report_path,
+                    live_path,
+                    effective_settings_path=effective_settings_path,
+                    schema_path=schema_path,
+                    child_env=child_env,
+                    live_extra=live_extra,
+                    entrypoint=entrypoint,
+                    prefix_args=prefix_args,
+                )
+            else:
+                cmd, state = run_print_backend(
+                    args,
+                    agy_bin,
+                    effective_cwd,
+                    prompt_text,
+                    run_dir,
+                    events_path,
+                    stderr_path,
+                    report_path,
+                    live_path,
+                    effective_settings_path=effective_settings_path,
+                    schema_path=schema_path,
+                    child_env=child_env,
+                    live_extra=live_extra,
+                    entrypoint=entrypoint,
+                    prefix_args=prefix_args,
+                )
+        except BaseException:
+            progress.stop(status="error", exit_code=1)
+            if worktree_managed and worktree_repo_root and worktree_path:
+                if git_worktree_is_clean(Path(worktree_path), expected_head=worktree_head):
+                    remove_managed_worktree(worktree_repo_root, worktree_path, force=False)
+            raise
+    except BaseException:
+        if net_delta_tracker is not None:
+            net_delta_tracker.cleanup()
         raise
     finally:
         if ephemeral:
@@ -337,22 +353,30 @@ def run_execution(
                 cid_for_clean if isinstance(cid_for_clean, str) else None,
             )
 
-    exit_code = int(state.get("exit_code", -1))
-    terminal_status = (state.get("terminal_status") or "").upper()
-    if state.get("interrupted"):
-        status = "interrupted"
-    elif state.get("timed_out"):
-        status = "timeout"
-    elif state.get("idle_timed_out"):
-        status = "idle_timeout"
-    elif state.get("network_aborted"):
-        status = "network_error"
-    elif exit_code == 0 and (not state.get("saw_result") or terminal_status == "SUCCESS"):
-        status = "ok"
-    else:
-        status = "error"
+    net_delta: dict[str, Any] | None = None
+    try:
+        exit_code = int(state.get("exit_code", -1))
+        terminal_status = (state.get("terminal_status") or "").upper()
+        if state.get("interrupted"):
+            status = "interrupted"
+        elif state.get("timed_out"):
+            status = "timeout"
+        elif state.get("idle_timed_out"):
+            status = "idle_timeout"
+        elif state.get("network_aborted"):
+            status = "network_error"
+        elif exit_code == 0 and (not state.get("saw_result") or terminal_status == "SUCCESS"):
+            status = "ok"
+        else:
+            status = "error"
 
-    progress.stop(status=status, exit_code=status_to_exit_code(status))
+        progress.stop(status=status, exit_code=status_to_exit_code(status))
+
+        if net_delta_tracker is not None:
+            net_delta = net_delta_tracker.finalize()
+    finally:
+        if net_delta_tracker is not None:
+            net_delta_tracker.cleanup()
 
     # Auto-clean clean managed worktree on startup network abort
     if status == "network_error" and worktree_managed and worktree_repo_root and worktree_path:
@@ -425,6 +449,7 @@ def run_execution(
         "receipt_path": str(receipt_path) if receipt_valid else None,
         "grounding_result": grounding_result,
         "git_diff_summary": git_diff_summary,
+        "net_delta": net_delta,
         "run_dir": str(run_dir),
         "prompt_path": str(prompt_path),
         "report_path": str(report_path),
@@ -480,11 +505,18 @@ def run_execution(
     print(f"report_path: {report_path}")
     print(f"events_path: {events_path}")
     print(f"stderr_path: {stderr_path}")
+    if isinstance(net_delta, dict) and net_delta.get("patch_path"):
+        print(f"net_delta_patch: {net_delta['patch_path']}")
 
-    diff_block = format_git_diff_summary(git_diff_summary)
-    if diff_block:
-        print("")
-        print(diff_block)
+    if should_print_net_delta_summary(
+        net_delta,
+        git_diff_summary,
+        worktree=bool(getattr(args, "worktree", False)),
+    ):
+        diff_block = format_net_delta_summary(net_delta, git_diff_summary)
+        if diff_block:
+            print("")
+            print(diff_block)
 
     report_text = state.get("report_text") or ""
     if report_text:

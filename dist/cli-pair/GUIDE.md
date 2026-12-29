@@ -29,6 +29,11 @@ Legacy `~/.gemini/codex-pair-*` and `~/.claude-pair/*` directories are **never m
 - Fan-out artifacts are stored as self-contained units under `~/.cli-pair/runs/fanout/<fanout_id>/` (with `meta.json`, `comparison.json`, `report.md`, and `members/<provider>/`), and are automatically listed by `runs --all` and atomically cleaned by `prune --all`.
 - On `--receipt review`, any member with `receipt_valid=false` marks the fan-out as failed (exit `1`) while still returning full reports and comparison for valid members.
 
+## Per-Run Net-Delta `.patch` Extraction
+- On write-capable runs (`mode != "read-only"`) and `--worktree` runs (including `resume` inside dirty worktrees), `cli-pair` automatically snapshots pre-run and post-run working trees via isolated temporary `GIT_INDEX_FILE` + `GIT_OBJECT_DIRECTORY` + `GIT_ALTERNATE_OBJECT_DIRECTORIES` (zero writes to `.git/index` or `.git/objects`).
+- When the run introduces net changes, `<run_dir>/net-delta.patch` (`git apply`-compatible, including new untracked and binary files up to 16 MiB) is saved and surfaced in `meta.json` (`net_delta`), `status`, and `=== GIT DIFF SUMMARY ===` — cleanly excluding any pre-existing uncommitted edits in the workspace.
+- Failures, timeouts, or oversized working trees/patches degrade fail-open to the legacy `HEAD..working-tree` summary without altering the provider's exit code.
+
 ## Canonical Exit Codes
 - `0`: Completed (`ok`) — verify `receipt_valid`, `permission_denials`, and `sandbox_degraded`!
 - `1`: Execution failure, `timeout`, or `idle_timeout`.

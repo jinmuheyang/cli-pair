@@ -13,7 +13,7 @@ One skill for pairing your AI coding agent with **OpenAI Codex CLI**, **Claude C
 - **Independent read-only code reviews (`standard` or `adversarial`)**: Audit diffs or modules in a sandboxed read-only session with schema-validated JSON findings and file/line verification.
 - **Blind peer collaboration**: Get an unanchored second opinion on architecture, RFCs, or agent rules — each model writes its independent view first, cross-examines substantive disagreements in at most one round, and synthesizes consensus vs. open decisions.
 - **Parallel multi-provider fan-out (`fanout`)**: Dispatch a single `read-only` prompt to 2–3 peer CLIs at once (`--providers auto` excludes the current host), stream bounded multiplexed progress to `stderr`, and get deterministic `--receipt review` location-overlap comparison across models.
-- **Isolated parallel Git worktrees**: Run parallel tasks or multi-wave dependent changes in managed detached worktrees without modifying your working tree until you approve.
+- **Isolated parallel Git worktrees & per-run net-delta patches**: Run parallel tasks or multi-wave dependent changes in managed detached worktrees, or collaborate in-place on an already-dirty workspace with automatic zero-pollution `<run_dir>/net-delta.patch` extraction (excludes pre-existing uncommitted edits and writes nothing to `.git/`).
 
 ## Example Prompts
 

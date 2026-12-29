@@ -26,11 +26,13 @@ from pair_core.common import (
 )
 from pair_core.contract import ExitCode, normalize_meta_fields, status_to_exit_code
 from pair_core.git_ops import (
+    GitNetDeltaTracker,
     create_managed_worktree,
-    format_git_diff_summary,
+    format_net_delta_summary,
     git_repo_root,
     git_rev_parse_head,
     remove_managed_worktree,
+    should_print_net_delta_summary,
     summarize_git_diff,
 )
 from pair_core.progress import LiveProgressEmitter, resolve_progress_mode
@@ -280,6 +282,7 @@ def run_execution(
     display_cmd = ""
     effective_settings: dict[str, Any] | None = None
     effective_settings_path: Path | None = None
+    net_delta_tracker: GitNetDeltaTracker | None = None
     try:
         effective_settings = build_effective_settings(
             args.mode,
@@ -302,6 +305,14 @@ def run_execution(
             "worktree_repo_root": worktree_repo_root,
             "base_head": pre_head,
         }
+
+        if args.mode != "read-only" or args.worktree:
+            net_delta_tracker = GitNetDeltaTracker(
+                Path(worktree_path) if worktree_path else effective_cwd,
+                run_dir=run_dir,
+                pre_head=pre_head,
+            )
+            net_delta_tracker.capture_pre()
 
         cmd = build_command(
             args,
@@ -364,11 +375,18 @@ def run_execution(
                     entrypoint=entrypoint,
                     prefix_args=prefix_args,
                 )
-        except Exception:
+        except BaseException:
             progress.stop(status="error", exit_code=1)
             raise
     except Exception as exc:
         elapsed = round(time.monotonic() - start_time, 2)
+        setup_net_delta: dict[str, Any] | None = None
+        try:
+            if net_delta_tracker is not None:
+                setup_net_delta = net_delta_tracker.finalize()
+        finally:
+            if net_delta_tracker is not None:
+                net_delta_tracker.cleanup()
         setup_diff: dict[str, Any] | None = None
         if worktree_managed and worktree_repo_root and worktree_path:
             setup_diff = summarize_git_diff(Path(worktree_path), pre_head=pre_head)
@@ -396,6 +414,7 @@ def run_execution(
                     "worktree_head": worktree_head,
                     "base_head": pre_head,
                     "diff_summary": setup_diff,
+                    "net_delta": setup_net_delta,
                     "command": display_cmd,
                     "elapsed_seconds": elapsed,
                     "run_dir": str(run_dir),
@@ -408,13 +427,25 @@ def run_execution(
             ),
         )
         raise
+    except BaseException:
+        if net_delta_tracker is not None:
+            net_delta_tracker.cleanup()
+        raise
 
-    elapsed = round(time.monotonic() - start_time, 2)
-    status = str(state["status"])
-    exit_code = status_to_exit_code(status)
-    progress.stop(status=status, exit_code=exit_code)
-    report_text = state["report_text"]
-    err_tail = tail_text(stderr_path)
+    net_delta: dict[str, Any] | None = None
+    try:
+        elapsed = round(time.monotonic() - start_time, 2)
+        status = str(state["status"])
+        exit_code = status_to_exit_code(status)
+        progress.stop(status=status, exit_code=exit_code)
+        report_text = state["report_text"]
+        err_tail = tail_text(stderr_path)
+
+        if net_delta_tracker is not None:
+            net_delta = net_delta_tracker.finalize()
+    finally:
+        if net_delta_tracker is not None:
+            net_delta_tracker.cleanup()
 
     diff_summary: dict[str, Any] | None = None
     if args.mode != "read-only" or args.worktree:
@@ -548,6 +579,7 @@ def run_execution(
             "receipt_path": saved_receipt_path,
             "grounding": grounding,
             "diff_summary": diff_summary,
+            "net_delta": net_delta,
             "command": display_cmd,
             "run_dir": str(run_dir),
             "prompt_path": str(prompt_path),
@@ -641,13 +673,11 @@ def run_execution(
     print(f"report_path: {report_path}")
     print(f"events_path: {events_path}")
     print(f"stderr_path: {stderr_path}")
+    if isinstance(net_delta, dict) and net_delta.get("patch_path"):
+        print(f"net_delta_patch: {net_delta['patch_path']}")
 
-    if (
-        isinstance(diff_summary, dict)
-        and diff_summary.get("is_git_repo")
-        and (diff_summary.get("has_changes") or diff_summary.get("head_changed") or args.worktree)
-    ):
-        formatted_diff = format_git_diff_summary(diff_summary)
+    if should_print_net_delta_summary(net_delta, diff_summary, worktree=bool(args.worktree)):
+        formatted_diff = format_net_delta_summary(net_delta, diff_summary)
         if formatted_diff:
             print("")
             print(formatted_diff)
