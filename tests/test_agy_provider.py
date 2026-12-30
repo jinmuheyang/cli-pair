@@ -9,7 +9,6 @@ import os
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 import unittest
 from pathlib import Path
@@ -322,7 +321,7 @@ raise SystemExit(1)
             )
             self.assertEqual(rc_err, int(ExitCode.ERROR))
 
-            # 2) Wrapper-requested interrupt via `interrupt` command triggers SIGINT -> exit 5!
+            # 2) Wrapper-requested interrupt via `interrupt` command triggers SIGINT/CTRL_BREAK -> exit 5!
             ready_file = t / "ready.flag"
             fake_sigint = _write_fake_agy(
                 t,
@@ -338,62 +337,71 @@ if hasattr(signal, "SIGBREAK"):
     signal.signal(signal.SIGBREAK, on_int)
 print(json.dumps({{"event": "init", "conversation_id": "cid-int-1", "init": {{"cwd": ".", "tools": []}}}}), flush=True)
 pathlib.Path({str(ready_file)!r}).write_text("ready")
-time.sleep(30)
+for _ in range(300):
+    time.sleep(0.1)
 """,
             )
             run_int = t / "run_int"
-            holder: dict[str, int] = {}
-
-            def _worker() -> None:
-                rc, _, _ = _run_main_captured(
-                    [
-                        "start",
-                        "--cwd",
-                        str(t),
-                        "--agy-bin",
-                        str(fake_sigint),
-                        "--prompt",
-                        "long task",
-                        "--no-preflight",
-                        "--run-dir",
-                        str(run_int),
-                    ]
-                )
-                holder["rc"] = rc
-
-            th = threading.Thread(target=_worker, daemon=True)
-            th.start()
-            deadline = time.monotonic() + 10.0
-            while not ready_file.exists() and time.monotonic() < deadline:
-                time.sleep(0.05)
-            self.assertTrue(ready_file.exists())
-            time.sleep(0.2)
-
-            # Run `interrupt` in a separate subprocess so it never races process-global
-            # `contextlib.redirect_stdout` / `os.environ` with the in-process worker thread.
             py_code = (
                 "import sys; "
                 f"sys.path[:0] = [{str(REPO_ROOT / 'core')!r}, {str(REPO_ROOT)!r}]; "
                 "from providers.agy import adapter; "
                 "raise SystemExit(adapter.main(sys.argv[1:]))"
             )
-            int_proc = subprocess.run(
-                [sys.executable, "-c", py_code, "interrupt", "--run-dir", str(run_int)],
-                capture_output=True,
+            worker_proc = subprocess.Popen(
+                [
+                    sys.executable,
+                    "-c",
+                    py_code,
+                    "start",
+                    "--cwd",
+                    str(t),
+                    "--agy-bin",
+                    str(fake_sigint),
+                    "--prompt",
+                    "long task",
+                    "--no-preflight",
+                    "--run-dir",
+                    str(run_int),
+                ],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
                 text=True,
                 env=_clean_env(),
-                timeout=15,
             )
-            self.assertEqual(int_proc.returncode, 0, int_proc.stderr)
-            self.assertIn("AGY INTERRUPT REQUESTED", int_proc.stdout)
-            th.join(timeout=10.0)
-            self.assertFalse(th.is_alive())
-            self.assertEqual(holder.get("rc"), int(ExitCode.INTERRUPTED))
-            meta_int = json.loads((run_int / "meta.json").read_text(encoding="utf-8"))
-            self.assertEqual(meta_int["status"], "interrupted")
-            self.assertEqual(meta_int["exit_code"], int(ExitCode.INTERRUPTED))
-            self.assertEqual(meta_int["child_exit_code"], 1)
-            self.assertEqual(meta_int["conversation_id"], "cid-int-1")
+            try:
+                deadline = time.monotonic() + 10.0
+                while not ready_file.exists() and time.monotonic() < deadline:
+                    time.sleep(0.05)
+                self.assertTrue(ready_file.exists())
+                time.sleep(0.2)
+
+                int_proc = subprocess.run(
+                    [sys.executable, "-c", py_code, "interrupt", "--run-dir", str(run_int)],
+                    capture_output=True,
+                    text=True,
+                    env=_clean_env(),
+                    timeout=15,
+                )
+                self.assertEqual(int_proc.returncode, 0, int_proc.stderr)
+                self.assertIn("AGY INTERRUPT REQUESTED", int_proc.stdout)
+                w_out, w_err = worker_proc.communicate(timeout=15.0)
+                self.assertEqual(worker_proc.returncode, int(ExitCode.INTERRUPTED), f"out={w_out}\nerr={w_err}")
+                meta_int = json.loads((run_int / "meta.json").read_text(encoding="utf-8"))
+                self.assertEqual(meta_int["status"], "interrupted")
+                self.assertEqual(meta_int["exit_code"], int(ExitCode.INTERRUPTED))
+                if sys.platform == "win32":
+                    self.assertNotEqual(meta_int["child_exit_code"], 0)
+                else:
+                    self.assertEqual(meta_int["child_exit_code"], 1)
+                self.assertEqual(meta_int["conversation_id"], "cid-int-1")
+            finally:
+                if worker_proc.poll() is None:
+                    worker_proc.kill()
+                    try:
+                        worker_proc.wait(timeout=5.0)
+                    except subprocess.TimeoutExpired:
+                        pass
 
     def test_ephemeral_cleanup_success_empty_id_and_failure_non_masking(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

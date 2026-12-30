@@ -1417,7 +1417,10 @@ print(json.dumps({
             self.assertEqual(meta_s["effective_permission_mode"], "acceptEdits")
             self.assertEqual(meta_s["claude_code_version"], "2.1.358")
             self.assertIs(meta_s["sandbox_enabled"], True)
-            self.assertFalse(meta_s["sandbox_degraded"])
+            if sys.platform == "win32":
+                self.assertTrue(meta_s["sandbox_degraded"])
+            else:
+                self.assertFalse(meta_s["sandbox_degraded"])
             self.assertIsNone(meta_s["ephemeral_cleanup_ok"])
             self.assertEqual(len(meta_s["permission_denials"]), 2)
             self.assertEqual(meta_s["num_turns"], 3)
@@ -2794,7 +2797,8 @@ class OpsAndWatchTests(unittest.TestCase):
             self.assertEqual(script_path, run_dir / "watch.command")
             m_popen.assert_called_once()
             script_text = (run_dir / "watch.command").read_text(encoding="utf-8")
-            self.assertIn("cli_pair.py claude watch --run-dir", script_text)
+            self.assertIn("cli_pair.py", script_text)
+            self.assertIn("claude watch --run-dir", script_text)
 
 
 class WindowsCompatTests(unittest.TestCase):

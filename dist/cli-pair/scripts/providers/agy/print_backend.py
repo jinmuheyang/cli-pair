@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from pair_core.common import (
+    _force_kill_process_group,
     _one_line,
     _popen_process_group_kwargs,
     _prepare_popen_command,
@@ -394,6 +395,7 @@ def run_agy_process(
                 elif cmd_name == "interrupt":
                     with state_lock:
                         state["interrupt_requested"] = True
+                        state["interrupt_sent_mono"] = time.monotonic()
                         cid_now = state["conversation_id"]
                     write_synthetic_event(
                         {"type": "worker.interrupt_requested", "ts": time.time()}
@@ -443,6 +445,12 @@ def run_agy_process(
                     {"type": "worker.idle_timeout", "idle_timeout_seconds": idle_timeout}
                 )
                 exit_code = _terminate_process_group(proc, grace_seconds=10.0)
+                break
+            with state_lock:
+                int_sent_mono = state.get("interrupt_sent_mono")
+            if int_sent_mono is not None and (now - float(int_sent_mono)) >= 3.0:
+                _force_kill_process_group(proc)
+                exit_code = proc.wait()
                 break
             slice_sec = 0.25
             if timeout > 0:

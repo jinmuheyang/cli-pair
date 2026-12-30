@@ -137,7 +137,13 @@ class DoctorTests(unittest.TestCase):
                 data = json.loads(out_buf.getvalue())
                 self.assertTrue(data["ok"])
                 prov = data["providers"][name]
-                self.assertEqual(prov["status"], "ready")
+                if sys.platform == "win32" and name in ("claude", "agy"):
+                    self.assertEqual(prov["status"], "warn")
+                    self.assertIn("sandbox_degraded", "\n".join(prov["warnings"]))
+                    expected_badge = "[WARN]"
+                else:
+                    self.assertEqual(prov["status"], "ready")
+                    expected_badge = "[READY]"
                 self.assertTrue(prov["binary_found"])
                 self.assertEqual(prov["version"], ver)
                 self.assertTrue(prov["runs_root_writable"])
@@ -152,7 +158,7 @@ class DoctorTests(unittest.TestCase):
                     with contextlib.redirect_stdout(txt_buf):
                         rc_txt = mod.main(["doctor", flag, str(fake_bin)])
                 self.assertEqual(rc_txt, 0)
-                self.assertIn("[READY]", txt_buf.getvalue())
+                self.assertIn(expected_badge, txt_buf.getvalue())
                 self.assertIn(ver, txt_buf.getvalue())
 
                 # Missing binary returns status=missing, install_hint, exit 1
@@ -241,11 +247,12 @@ class DoctorTests(unittest.TestCase):
             # On POSIX, `.exe` passes `_is_executable_file` under mocked `win32` without triggering
             # `_prepare_popen_command`'s `cmd.exe` wrapper; on real Windows, `write_python_cli` returns `.cmd`.
             fake_claude = _make_fake_cli(t, "fake_claude.exe", "claude 2.0.0")
+            real_git = shutil.which("git")
 
             buf = io.StringIO()
-            with mock.patch.dict(os.environ, _isolated_env(home), clear=True), mock.patch.object(
-                claude_config.sys, "platform", "win32"
-            ):
+            with mock.patch.dict(os.environ, _isolated_env(home), clear=True), mock.patch(
+                "pair_core.doctor.shutil.which", return_value=real_git
+            ), mock.patch.object(claude_config.sys, "platform", "win32"):
                 with contextlib.redirect_stdout(buf):
                     rc = claude_adapter.main(["doctor", "--claude-bin", str(fake_claude), "--json"])
             self.assertEqual(rc, 0)
@@ -1022,10 +1029,11 @@ class DoctorAdversarialRegressionTests(unittest.TestCase):
             # On POSIX, `.exe` passes `_is_executable_file` under mocked `win32` without triggering
             # `_prepare_popen_command`'s `cmd.exe` wrapper; on real Windows, `write_python_cli` returns `.cmd`.
             fake_agy = _make_fake_cli(t, "fake_agy.exe", "agy 1.6.4")
+            real_git = shutil.which("git")
             buf = io.StringIO()
-            with mock.patch.dict(os.environ, _isolated_env(home), clear=True), mock.patch.object(
-                agy_config.sys, "platform", "win32"
-            ):
+            with mock.patch.dict(os.environ, _isolated_env(home), clear=True), mock.patch(
+                "pair_core.doctor.shutil.which", return_value=real_git
+            ), mock.patch.object(agy_config.sys, "platform", "win32"):
                 with contextlib.redirect_stdout(buf):
                     rc = agy_adapter.main(["doctor", "--agy-bin", str(fake_agy), "--json"])
             self.assertEqual(rc, 0)

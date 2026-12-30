@@ -1956,8 +1956,11 @@ class WindowsCompatTests(unittest.TestCase):
             self.assertEqual(seen_cmds[0][-1], "HEAD:src/old.py")
 
     def test_git_ops_path_normalization_win32(self) -> None:
+        orig_normcase = ntpath.normcase
+        orig_normpath = ntpath.normpath
+
         def _win_norm(p: str) -> str:
-            return ntpath.normcase(ntpath.normpath(p))
+            return orig_normcase(orig_normpath(p))
 
         with tempfile.TemporaryDirectory() as tmp:
             runs_root = Path(tmp) / "runs"
