@@ -6,14 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-30
+
 ### Added
-- **Cross-platform GitHub Actions CI** (`.github/workflows/ci.yml`): automated verification matrix across `ubuntu-latest`, `macos-latest`, and `windows-latest` on Python `3.9` and `3.12` (syntax compilation, `tools/build_dist.py --check`, `ruff` lint, and full `unittest` suite in isolated `HOME`).
-- **Bilingual documentation & open-source storefront**: added Chinese README ([`README_zh.md`](./README_zh.md)), terminal SVG demo ([`docs/assets/demo-fanout.svg`](./docs/assets/demo-fanout.svg)), Mermaid workflow/architecture diagrams, grounded ecosystem comparison table, badges across all 4 repositories, and this `CHANGELOG.md`.
+- **Cross-platform GitHub Actions CI** (`.github/workflows/ci.yml`): SHA-pinned, least-privilege verification matrix across `ubuntu-24.04` / `ubuntu-latest`, `macos-latest`, and `windows-latest` on Python `3.9` and `3.12` (full `py_compile`, `tools/build_dist.py --check`, pinned `ruff`, and full `unittest` suite in isolated `HOME` / `APPDATA` / `LOCALAPPDATA`).
+- **Bilingual documentation & open-source storefront**: added Chinese README ([`README_zh.md`](./README_zh.md)), terminal SVG demo ([`docs/assets/demo-fanout.svg`](./docs/assets/demo-fanout.svg)), Mermaid workflow & SSOT architecture diagrams, grounded ecosystem comparison table, CI/Release/Python badges across all 4 repositories, and this `CHANGELOG.md`.
 - `.gitattributes` enforcing deterministic LF line endings across OSes for zero-drift `dist/` parity checks.
 
 ### Fixed
-- **Windows directory-symlink uninstall (`install.py`)**: `_unlink_symlink` now falls back to `rmdir()` when removing directory symlinks on Windows without touching the referent directory.
-- **Cross-OS test hardening (`tests/`)**: unified cross-platform fake CLI wrapper creation (`.cmd` shims on Windows), strict Python 3.9 context-manager syntax, process-scoped `HOME`/`USERPROFILE` isolation, Windows `SIGBREAK` interrupt handling, and wider CI margins on idle-timeout activity tests.
+- **Windows `net-delta` temp-dir cleanup (`pair_core.git_ops.GitNetDeltaTracker.cleanup`)**: clears read-only (`0444`) bits on Git loose object files before `shutil.rmtree`, preventing orphaned temp directories on Windows write runs.
+- **Python 3.9 Windows relative path resolution (`pair_core.common`)**: added `_resolve_abs_path()` so non-existent relative `--runs-root` / `--worktrees-root` / env overrides always resolve to absolute paths on CPython 3.9 Windows.
+- **Sandbox-safe legacy root probing (`pair_core.common.find_non_empty_legacy_root`)**: fails open cleanly (`OSError` / `PermissionError`) when inspecting restricted host home directories such as `~/.gemini`.
+- **Headless Windows `agy interrupt` cleanup (`pair_core.common` & `providers/agy/print_backend.py`)**: escalates to full process-tree termination (`taskkill /T /F`) when `CTRL_BREAK_EVENT` is unavailable on headless Windows or after a 3-second interrupt grace period.
+- **Windows directory-symlink uninstall (`install.py`)**: `_unlink_symlink()` now falls back to `rmdir()` when removing directory symlinks on Windows without touching the referent directory.
+- **Cross-OS test suite hardening (`tests/`)**: added shared Windows `.cmd` fake-CLI wrappers (`tests/_test_helpers.py`), strict Python 3.9 syntax, process-scoped POSIX + Windows config isolation, explicit symlink `skipTest` coverage, and wider CI margins on idle-timeout activity tests.
 
 ## [1.4.0] - 2026-12-30
 
@@ -74,7 +80,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Full provider support for **OpenAI Codex CLI** (`exec` & `app-server`), **Claude Code CLI** (`print` & `stream`), and **Antigravity CLI (`agy`)** (`print` with hardened `read-only` settings and soft-denial reporting).
 - Structured JSON Schema receipts (`review`, `task`, custom `--output-schema`) with automatic file/line review grounding, managed detached `--worktree` lifecycle, recursion guard (`PAIR_CALL_STACK`), headless desktop/browser isolation, and opt-in `tools/sync_public_repos.py` mirror helper.
 
-[Unreleased]: https://github.com/jinmuheyang/cli-pair/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/jinmuheyang/cli-pair/compare/v1.4.1...HEAD
+[1.4.1]: https://github.com/jinmuheyang/cli-pair/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/jinmuheyang/cli-pair/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/jinmuheyang/cli-pair/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/jinmuheyang/cli-pair/compare/v1.1.0...v1.2.0
